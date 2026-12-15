@@ -907,7 +907,6 @@ namespace DungeonDraft
                 {
                     hero = Actor.MakeRig(rig, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot);
                     heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
-                    if (Fx.High) { heroLight.shadows = LightShadows.Soft; heroLight.shadowStrength = 0.7f; heroLight.shadowBias = 0.02f; heroLight.shadowNormalBias = 0.2f; }
                     return;
                 }
             }
