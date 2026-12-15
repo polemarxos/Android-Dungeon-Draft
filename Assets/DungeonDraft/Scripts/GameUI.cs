@@ -236,7 +236,28 @@ namespace DungeonDraft
                 Rect dt = new Rect(r.x + pad, r.yMax + U * 1f, r.width - pad * 2f, 14f * U);
                 Txt(dt, c.text, 2.6f, Dim, TextAnchor.UpperCenter, fBody, false);
             }
-            RRLine(r, selected ? GoldC : new Color(type.r, type.g, type.b, 0.85f * alpha), selected ? U * 0.7f : Mathf.Max(1f, U * 0.3f), 1.6f * k);
+            CardFrame(r, type, selected, alpha, k);
+        }
+
+        /// <summary>The card's border in the chosen frame style (cosmetic). The type colour stays in the header band.</summary>
+        void CardFrame(Rect r, Color type, bool selected, float alpha, float k)
+        {
+            float thin = Mathf.Max(1f, U * 0.3f);
+            if (selected) { RRLine(r, GoldC, U * 0.7f, 1.6f * k); return; }
+            var cos = Db.Cos(meta != null ? meta.frame : null);
+            string id = cos != null ? cos.id : "frame_plain";
+            if (id == "frame_plain") { RRLine(r, new Color(type.r, type.g, type.b, 0.85f * alpha), thin, 1.6f * k); return; }
+            Color outer = cos.a, inner = cos.b;
+            outer.a = alpha; inner.a = alpha * 0.9f;
+            if (id == "frame_arcane" || id == "frame_infernal")
+                GUI.DrawTexture(new Rect(r.x - r.width * 0.06f, r.y - r.width * 0.06f, r.width * 1.12f, r.height + r.width * 0.12f), tGlowDot, ScaleMode.StretchToFill, true, 0, new Color(outer.r, outer.g, outer.b, 0.22f * alpha), 0, 0);
+            RRLine(r, outer, Mathf.Max(2f, U * 0.55f * k), 1.6f * k);
+            float ins = U * 0.75f * k;
+            RRLine(new Rect(r.x + ins, r.y + ins, r.width - ins * 2f, r.height - ins * 2f), inner, thin, 1.2f * k);
+            // corner studs
+            float st = U * 1.1f * k;
+            foreach (var c in new[] { new Vector2(r.x, r.y), new Vector2(r.xMax, r.y), new Vector2(r.x, r.yMax), new Vector2(r.xMax, r.yMax) })
+                RR(new Rect(c.x - st * 0.5f, c.y - st * 0.5f, st, st), outer, st * 0.5f / U);
         }
 
         void GearTile(Rect r, GearDef g, string emptyIcon, bool selected = false, string price = null)
@@ -336,6 +357,7 @@ namespace DungeonDraft
             string floorTxt = "FLOOR " + run.floor + " / " + GameInfo.Floors;
             Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
+            if (run.asc > 0) Txt(new Rect(x + (run.BossFloor ? 41f : 30f) * U, p.y + 1.2f * U, 14f * U, 5f * U), "A" + run.asc, 3f, Pal.H("C08AFF"), TextAnchor.MiddleLeft, fTitle);
             Txt(new Rect(p.xMax - 62f * U, p.y + 1.2f * U, 50f * U, 5f * U), run.H.name + "  Lv " + (scr == Scr.Walk ? shownLevel : run.level), 3f, Dim, TextAnchor.MiddleRight, fBold, false);
             if (Button(new Rect(p.xMax - 10f * U, p.y + 1.2f * U, 8f * U, 6f * U), "≡", Btn.Ghost, true, 4.2f)) settings = true;
 
@@ -563,7 +585,12 @@ namespace DungeonDraft
                     if (Hit(new Rect(r.x, r.y, r.width, r.height + 14f * U))) { RewardPicked(c.id); return; }
                 }
                 float by = Mathf.Min(p.yMax - 11f * U, y + ch + 17f * U);
-                if (Button(new Rect(p.x + p.width * 0.3f, by, p.width * 0.4f, 8f * U), "Skip", Btn.Ghost)) RewardPicked(null);
+                if (run.rerolls > 0)
+                {
+                    if (Button(new Rect(p.x + p.width * 0.08f, by, p.width * 0.4f, 8f * U), "Reroll (" + run.rerolls + ")", Btn.Normal)) { run.Reroll(meta); run.Save(); sfx.Play("card"); }
+                    if (Button(new Rect(p.x + p.width * 0.52f, by, p.width * 0.4f, 8f * U), "Skip", Btn.Ghost)) RewardPicked(null);
+                }
+                else if (Button(new Rect(p.x + p.width * 0.3f, by, p.width * 0.4f, 8f * U), "Skip", Btn.Ghost)) RewardPicked(null);
             }
             else
             {
@@ -603,7 +630,8 @@ namespace DungeonDraft
             Txt(new Rect(x, y, w, 4.5f * U), "EQUIPPED", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             Txt(new Rect(x + w * 0.42f, y, w * 0.58f, 4.5f * U), "BACKPACK  (tap to equip or sell)", 2.4f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             y += 5f * U;
-            float tw = (w - 6f * U) / 7f;
+            int tiles = 3 + run.PackSize;
+            float tw = (w - 3f * U - (tiles - 2) * 0.8f * U) / tiles;
             float th = tw * 1.15f;
             string[] empty = { "slot_weapon", "slot_armor", "slot_trinket" };
             for (int i = 0; i < 3; i++)
@@ -613,7 +641,7 @@ namespace DungeonDraft
                 if (Hit(r) && run.Eq((Slot)i) != null) { gearPopSlot = i; gearPopPack = -1; sfx.Play("click"); }
             }
             float px = x + 3f * (tw + 0.8f * U) + 3f * U;
-            for (int i = 0; i < GameInfo.PackSize; i++)
+            for (int i = 0; i < run.PackSize; i++)
             {
                 Rect r = new Rect(px + i * (tw + 0.8f * U), y, tw, th);
                 GearTile(r, i < run.pack.Count ? Db.Gear[run.pack[i]] : null, null);
@@ -624,28 +652,29 @@ namespace DungeonDraft
             // shop
             Txt(new Rect(x, y, w, 4.5f * U), "TRADER", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             y += 5f * U;
-            float sw = (w - 3f * 1.5f * U) / 4f;
-            float sh = sw * 1.45f;
-            for (int i = 0; i < 2; i++)
+            int nG = 2 + (run.traderSlots >= 1 ? 1 : 0), nC = 2 + (run.traderSlots >= 2 ? 1 : 0), nS = nG + nC;
+            float sw = (w - (nS - 1) * 1.5f * U) / nS;
+            float sh = Mathf.Min(sw * 1.45f, 26f * U);
+            for (int i = 0; i < nG; i++)
             {
                 Rect r = new Rect(x + i * (sw + 1.5f * U), y, sw, sh);
                 if (i < run.shop.Count)
                 {
                     var g = Db.Gear[run.shop[i]];
-                    GearTile(r, g, null, false, g.price + " gold");
+                    GearTile(r, g, null, false, run.GearPrice(g) + " gold");
                     if (Hit(r)) { gearPopPack = -1; gearPopSlot = -1; shopPop = i; sfx.Play("click"); }
                 }
                 else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
             }
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < nC; i++)
             {
-                Rect r = new Rect(x + (2 + i) * (sw + 1.5f * U), y, sw, sh);
+                Rect r = new Rect(x + (nG + i) * (sw + 1.5f * U), y, sw, sh);
                 if (i < run.shopCards.Count)
                 {
                     var c = Db.Cards[run.shopCards[i]];
                     Rect cr = new Rect(r.x, r.y, r.width, r.height - 4f * U);
                     CardFace(cr, c, false);
-                    Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.6f * U), RunState.CardPrice(c) + " gold", 2.4f, GoldC, TextAnchor.MiddleCenter, fBold);
+                    Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.6f * U), run.CardPrice(c) + " gold", 2.4f, GoldC, TextAnchor.MiddleCenter, fBold);
                     if (Hit(r)) { shopCardPop = i; sfx.Play("click"); }
                 }
                 else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
@@ -653,8 +682,8 @@ namespace DungeonDraft
             y += sh + 2.5f * U;
 
             float bw = (w - 1.5f * U) / 2f;
-            bool canRemove = !run.removedCard && run.gold >= RunState.RemovePrice && run.deck.Count > 8;
-            if (Button(new Rect(x, y, bw, 8f * U), run.removedCard ? "Card removed" : "Remove a card (" + RunState.RemovePrice + ")", Btn.Normal, canRemove, 2.8f)) { deckView = true; deckRemove = true; }
+            bool canRemove = !run.removedCard && run.gold >= run.RemovePrice && run.deck.Count > 8;
+            if (Button(new Rect(x, y, bw, 8f * U), run.removedCard ? "Card removed" : "Remove a card (" + run.RemovePrice + ")", Btn.Normal, canRemove, 2.8f)) { deckView = true; deckRemove = true; }
             if (Button(new Rect(x + bw + 1.5f * U, y, bw, 8f * U), "View deck (" + run.deck.Count + ")", Btn.Normal, true, 2.8f)) { deckView = true; deckRemove = false; }
             y += 10f * U;
 
@@ -705,9 +734,9 @@ namespace DungeonDraft
             GearInfo(m, g, ref y);
             float bw = (m.width - 7f * U) / 2f;
             float by = m.yMax - 11f * U;
-            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + g.price, Btn.Primary, run.gold >= g.price && run.pack.Count < GameInfo.PackSize, 3.4f)) { BuyGear(shopPop); shopPop = -1; }
+            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + run.GearPrice(g), Btn.Primary, run.gold >= run.GearPrice(g) && run.pack.Count < run.PackSize, 3.4f)) { BuyGear(shopPop); shopPop = -1; }
             if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Close", Btn.Normal)) shopPop = -1;
-            if (run.pack.Count >= GameInfo.PackSize) Txt(new Rect(m.x, by - 5f * U, m.width, 4f * U), "Backpack full: sell something first", 2.6f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
+            if (run.pack.Count >= run.PackSize) Txt(new Rect(m.x, by - 5f * U, m.width, 4f * U), "Backpack full: sell something first", 2.6f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
         }
 
         void DrawShopCardPop()
@@ -717,7 +746,7 @@ namespace DungeonDraft
             Rect m = Modal(70f);
             float cw = 30f * U;
             CardFace(new Rect(m.x + (m.width - cw) * 0.5f, m.y + 3f * U, cw, 42f * U), c, false, 1f, true);
-            int price = RunState.CardPrice(c);
+            int price = run.CardPrice(c);
             float bw = (m.width - 7f * U) / 2f;
             float by = m.yMax - 11f * U;
             if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + price, Btn.Primary, run.gold >= price, 3.4f)) { BuyCard(shopCardPop); shopCardPop = -1; }
@@ -741,7 +770,7 @@ namespace DungeonDraft
             }
             else
             {
-                bool room = run.pack.Count < GameInfo.PackSize;
+                bool room = run.pack.Count < run.PackSize;
                 if (Button(new Rect(m.x + 2.5f * U, by, bw * 1.5f, 8.5f * U), "Unequip", Btn.Normal, room, 3.2f)) { run.Unequip((Slot)gearPopSlot); run.Save(); gearPopSlot = -1; }
                 if (Button(new Rect(m.x + 5.5f * U + bw * 1.5f, by, bw * 1.5f - 3f * U, 8.5f * U), "Close", Btn.Ghost)) gearPopSlot = -1;
             }
@@ -755,7 +784,7 @@ namespace DungeonDraft
             float y = Top + 3f * U;
             Txt(new Rect(X0, y, CW, 7f * U), deckRemove ? "TAP A CARD TO REMOVE IT" : "YOUR DECK (" + list.Count + ")", 4.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 8f * U;
-            if (deckRemove) { Txt(new Rect(X0, y, CW, 4f * U), "Costs " + RunState.RemovePrice + " gold. Curses can be removed too.", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 5f * U; }
+            if (deckRemove) { Txt(new Rect(X0, y, CW, 4f * U), "Costs " + run.RemovePrice + " gold. Curses can be removed too.", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 5f * U; }
             int cols = 5;
             int rows = Mathf.CeilToInt(list.Count / (float)cols);
             float availH = Screen.height - Bot - 14f * U - y;
@@ -785,9 +814,9 @@ namespace DungeonDraft
             Panel(p);
             Ico(new Rect(p.x + p.width * 0.5f - 5f * U, p.y + 2f * U, 10f * U, 10f * U), "soul", Color.white);
             Txt(new Rect(p.x, p.y + 12f * U, p.width, 6f * U), "+" + endSouls + " souls", 5f, Pal.H("8AE0FF"), TextAnchor.MiddleCenter, fTitle);
-            Txt(new Rect(p.x, p.y + 18.5f * U, p.width, 4f * U), "You have " + meta.souls + " souls to spend on unlocks", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            Txt(new Rect(p.x, p.y + 18.5f * U, p.width, 4f * U), "You have " + meta.souls + " souls to spend in the Sanctum", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false);
             float bw = (p.width - 7f * U) / 2f;
-            if (Button(new Rect(p.x + 3f * U, p.y + 25f * U, bw, 8.5f * U), "Unlocks", Btn.Normal)) { scr = Scr.Unlocks; ShowTitleScene(); }
+            if (Button(new Rect(p.x + 3f * U, p.y + 25f * U, bw, 8.5f * U), "Sanctum", Btn.Normal)) { scr = Scr.Unlocks; ShowTitleScene(); }
             if (Button(new Rect(p.x + 4f * U + bw, p.y + 25f * U, bw, 8.5f * U), "Play again", Btn.Primary, true, 3.4f)) { ShowTitle(); scr = Scr.Heroes; }
             if (Button(new Rect(p.x + p.width * 0.25f, p.y + 35.5f * U, p.width * 0.5f, 7.5f * U), "Title screen", Btn.Ghost)) ShowTitle();
         }
@@ -818,7 +847,7 @@ namespace DungeonDraft
                 if (Button(new Rect(bx, by, bw, 9f * U), "How to play", Btn.Normal, true, 3.8f)) { help = true; helpPage = 0; }
             }
             by += 11f * U;
-            if (Button(new Rect(bx, by, bw, 9f * U), "Unlocks   ·   " + meta.souls + " souls", Btn.Normal, true, 3.6f)) { scr = Scr.Unlocks; listScroll = 0f; }
+            if (Button(new Rect(bx, by, bw, 9f * U), "Sanctum   ·   " + meta.souls + " souls", Btn.Normal, true, 3.6f)) { scr = Scr.Unlocks; listScroll = 0f; }
             by += 11f * U;
             float hw = (bw - 2f * U) / 2f;
             if (Button(new Rect(bx, by, hw, 8f * U), meta.sound ? "Sound on" : "Sound off", Btn.Ghost, true, 3f)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
@@ -848,6 +877,20 @@ namespace DungeonDraft
             float y = Top + 4f * U;
             Txt(new Rect(X0, y, CW, 8f * U), "CHOOSE YOUR HERO", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 10f * U;
+            if (meta.ascWon >= 0)
+            {
+                Rect ap = new Rect(X0 + 4f * U, y, CW - 8f * U, 19f * U);
+                Panel(ap);
+                meta.asc = Mathf.Clamp(meta.asc, 0, meta.MaxAscension);
+                if (Button(new Rect(ap.x + 2f * U, ap.y + 2f * U, 9f * U, 7f * U), "-", Btn.Normal, meta.asc > 0, 4.4f)) { meta.asc--; meta.Save(); }
+                if (Button(new Rect(ap.xMax - 11f * U, ap.y + 2f * U, 9f * U, 7f * U), "+", Btn.Normal, meta.asc < meta.MaxAscension, 4.4f)) { meta.asc++; meta.Save(); }
+                string title = meta.asc == 0 ? "NORMAL" : "ASCENSION " + meta.asc;
+                Txt(new Rect(ap.x, ap.y + 2f * U, ap.width, 7f * U), title, 4.2f, meta.asc == 0 ? Ink : Pal.H("C08AFF"), TextAnchor.MiddleCenter, fTitle);
+                string sub = meta.asc == 0 ? "Win to unlock the next Ascension level" + (meta.MaxAscension > 0 ? " (up to " + meta.MaxAscension + " now)" : "")
+                    : "+" + meta.asc * 10 + "% souls.  Adds: " + Db.AscensionText[meta.asc] + (meta.asc > 1 ? " (and all before)" : "");
+                Txt(new Rect(ap.x + 3f * U, ap.y + 10f * U, ap.width - 6f * U, 8f * U), sub, 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false);
+                y += 21f * U;
+            }
             float avail = Screen.height - Bot - 14f * U - y;
             float h = Mathf.Min(27f * U, avail / Db.Heroes.Count - 2f * U);
             y += Mathf.Max(0f, (avail - (h + 2f * U) * Db.Heroes.Count) * 0.35f);
@@ -860,7 +903,7 @@ namespace DungeonDraft
                 Txt(new Rect(x, r.y + 1.5f * U, r.width - 6f * U, 6f * U), hd.name.ToUpperInvariant(), 4.2f, ok ? GoldC : Dim, TextAnchor.MiddleLeft, fTitle);
                 Txt(new Rect(x, r.y + 7.5f * U, r.width - 6f * U, 8f * U), hd.text, 2.9f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
                 float sy = r.y + Mathf.Min(16f * U, h - 12f * U);
-                StatChip(new Rect(x, sy, 13f * U, 5f * U), "heart", hd.hp + (meta.Has("perk:hp") ? 5 : 0));
+                StatChip(new Rect(x, sy, 13f * U, 5f * U), "heart", hd.hp + 2 * meta.Level("vitality"));
                 StatChip(new Rect(x + 14f * U, sy, 11f * U, 5f * U), "atk", hd.atk);
                 StatChip(new Rect(x + 26f * U, sy, 11f * U, 5f * U), "def", hd.def);
                 StatChip(new Rect(x + 38f * U, sy, 11f * U, 5f * U), "spd", hd.spd);
@@ -873,7 +916,7 @@ namespace DungeonDraft
                 }
                 if (!ok)
                 {
-                    Txt(new Rect(x, r.yMax - 7f * U, r.width - 6f * U, 5f * U), "Locked: unlock for " + hd.unlock + " souls in Unlocks", 2.8f, Pal.H("FF9A7A"), TextAnchor.MiddleLeft, fBold, false);
+                    Txt(new Rect(x, r.yMax - 7f * U, r.width - 6f * U, 5f * U), "Locked: unlock for " + hd.unlock + " souls in the Sanctum", 2.8f, Pal.H("FF9A7A"), TextAnchor.MiddleLeft, fBold, false);
                 }
                 else if (Hit(r)) { sfx.Play("door"); StartRun(hd); return; }
                 y += h + 2f * U;
@@ -882,41 +925,133 @@ namespace DungeonDraft
         }
 
         // ---------------------------------------------------------------- unlocks
+        int unlockTab;
+
+        class Row
+        {
+            public string header, name, text, status;
+            public int cost = -1;
+            public System.Action buy, use;
+            public Color[] swatch;
+            public bool active;
+        }
+
+        List<Row> UnlockRows()
+        {
+            var rows = new List<Row>();
+            if (unlockTab == 0)
+            {
+                foreach (var sd in Db.Sanctum)
+                {
+                    var d = sd;
+                    int lv = meta.Level(d.id);
+                    var row = new Row { name = d.name + "   " + lv + " / " + d.maxLevel, text = d.text };
+                    if (lv >= d.maxLevel) row.status = "Max";
+                    else
+                    {
+                        row.cost = d.Cost(lv);
+                        row.buy = () => { meta.SetLevel(d.id, lv + 1); };
+                    }
+                    rows.Add(row);
+                }
+            }
+            else if (unlockTab == 1)
+            {
+                foreach (var u in Db.Unlocks)
+                {
+                    var uu = u;
+                    var row = new Row { name = u.name, text = u.text };
+                    if (meta.Has(u.id)) row.status = "Unlocked";
+                    else { row.cost = u.cost; row.buy = () => meta.unlocks.Add(uu.id); }
+                    rows.Add(row);
+                }
+            }
+            else
+            {
+                AddCosRows(rows, "DUNGEON TILES", c => c.kind == CosKind.Tiles, c => meta.tiles == c.id, c => { meta.tiles = c.id; ApplyTiles(); });
+                AddCosRows(rows, "CARD FRAMES", c => c.kind == CosKind.Frame, c => meta.frame == c.id, c => meta.frame = c.id);
+                foreach (var h in Db.Heroes)
+                {
+                    var hh = h;
+                    AddCosRows(rows, "HERO COLOURS: " + h.name.ToUpperInvariant(), c => c.kind == CosKind.Hero && c.hero == hh.id, c => meta.HeroLook(hh.id) == c.id,
+                        c => { meta.SetHeroLook(hh.id, c.id); RefreshTitleHero(); });
+                }
+            }
+            return rows;
+        }
+
+        void AddCosRows(List<Row> rows, string header, System.Func<CosmeticDef, bool> filter, System.Func<CosmeticDef, bool> inUse, System.Action<CosmeticDef> apply)
+        {
+            rows.Add(new Row { header = header });
+            foreach (var c in Db.Cosmetics)
+            {
+                if (!filter(c)) continue;
+                var cc = c;
+                var row = new Row { name = c.name, swatch = new[] { c.a, c.b }, active = inUse(c) };
+                if (row.active) row.status = "In use";
+                else if (meta.OwnsCos(c)) row.use = () => apply(cc);
+                else { row.cost = c.cost; row.buy = () => { meta.unlocks.Add("cos:" + cc.id); apply(cc); }; }
+                rows.Add(row);
+            }
+        }
+
         void DrawUnlocks()
         {
             Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
-            float y = Top + 4f * U;
-            Txt(new Rect(X0, y, CW, 8f * U), "UNLOCKS", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            float y = Top + 3f * U;
+            Txt(new Rect(X0, y, CW, 8f * U), "SANCTUM", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 8f * U;
             Ico(new Rect(X0 + CW * 0.5f - 13f * U, y + 0.5f * U, 5f * U, 5f * U), "soul", Color.white);
             Txt(new Rect(X0 + CW * 0.5f - 7f * U, y, 30f * U, 6f * U), meta.souls + " souls", 3.8f, Pal.H("8AE0FF"), TextAnchor.MiddleLeft, fBold);
-            y += 8f * U;
+            y += 7.5f * U;
+            string[] tabs = { "Upgrades", "Unlocks", "Style" };
+            float tw = (CW - 8f * U) / 3f;
+            for (int t = 0; t < 3; t++)
+                if (Button(new Rect(X0 + 2f * U + t * (tw + 2f * U), y, tw, 7.5f * U), tabs[t], unlockTab == t ? Btn.Primary : Btn.Ghost, true, 3.2f)) { unlockTab = t; listScroll = 0f; }
+            y += 9.5f * U;
 
+            var rows = UnlockRows();
             Rect list = new Rect(X0 + 3f * U, y, CW - 6f * U, Screen.height - Bot - 14f * U - y);
-            float rowH = 12.5f * U;
-            float content = Db.Unlocks.Count * (rowH + 1.2f * U);
+            float rowH = unlockTab == 2 ? 9f * U : 12.5f * U, headH = 6.5f * U;
+            float content = 0f;
+            foreach (var r in rows) content += (r.header != null ? headH : rowH) + 1.2f * U;
             float maxScroll = Mathf.Max(0f, content - list.height);
             HandleListDrag(list, maxScroll);
             GUI.BeginGroup(list);
             float ry = -listScroll;
-            foreach (var u in Db.Unlocks)
+            foreach (var row in rows)
             {
-                Rect r = new Rect(0, ry, list.width, rowH);
-                ry += rowH + 1.2f * U;
+                float h = row.header != null ? headH : rowH;
+                Rect r = new Rect(0, ry, list.width, h);
+                ry += h + 1.2f * U;
                 if (r.yMax < 0 || r.y > list.height) continue;
-                bool owned = meta.Has(u.id);
-                Panel(r, owned ? 0.6f : 1f);
-                Txt(new Rect(r.x + 3f * U, r.y + 1f * U, r.width * 0.62f, 5f * U), u.name, 3.4f, owned ? Dim : Ink, TextAnchor.MiddleLeft, fBold);
-                Txt(new Rect(r.x + 3f * U, r.y + 6f * U, r.width * 0.64f, 5.5f * U), u.text, 2.6f, Dim, TextAnchor.UpperLeft, fBody, false);
-                Rect b = new Rect(r.xMax - 25f * U, r.y + 2.5f * U, 22f * U, rowH - 5f * U);
-                if (owned) Txt(b, "Unlocked", 3f, Green, TextAnchor.MiddleCenter, fBold);
-                else if (Button(b, u.cost + " souls", meta.souls >= u.cost ? Btn.Primary : Btn.Normal, meta.souls >= u.cost, 3.2f))
+                if (row.header != null) { Txt(new Rect(r.x + 1f * U, r.y + 1.5f * U, r.width, h - 1.5f * U), row.header, 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false); continue; }
+                bool done = row.status != null && !row.active;
+                Panel(r, done ? 0.6f : 1f);
+                float tx = r.x + 3f * U;
+                if (row.swatch != null)
                 {
-                    meta.souls -= u.cost;
-                    meta.unlocks.Add(u.id);
+                    float sz = h - 3f * U;
+                    RR(new Rect(tx, r.y + 1.5f * U, sz, sz), row.swatch[0], 1.2f);
+                    RR(new Rect(tx + sz * 0.5f, r.y + 1.5f * U + sz * 0.5f, sz * 0.5f, sz * 0.5f), row.swatch[1], 0.8f);
+                    tx += sz + 2.5f * U;
+                }
+                if (row.text != null)
+                {
+                    Txt(new Rect(tx, r.y + 1f * U, r.width * 0.62f, 5f * U), row.name, 3.3f, done ? Dim : Ink, TextAnchor.MiddleLeft, fBold);
+                    Txt(new Rect(tx, r.y + 6f * U, r.width * 0.64f, 5.5f * U), row.text, 2.6f, Dim, TextAnchor.UpperLeft, fBody, false);
+                }
+                else Txt(new Rect(tx, r.y, r.width * 0.6f, h), row.name, 3.3f, row.active ? GoldC : Ink, TextAnchor.MiddleLeft, fBold);
+                Rect b = new Rect(r.xMax - 25f * U, r.y + 2f * U, 22f * U, h - 4f * U);
+                if (row.status != null) Txt(b, row.status, 3f, row.active ? GoldC : Green, TextAnchor.MiddleCenter, fBold);
+                else if (row.use != null) { if (Button(b, "Use", Btn.Normal, true, 3.2f)) { row.use(); meta.Save(); } }
+                else if (row.cost >= 0 && Button(b, row.cost + " souls", meta.souls >= row.cost ? Btn.Primary : Btn.Normal, meta.souls >= row.cost, 3.0f))
+                {
+                    meta.souls -= row.cost;
+                    row.buy();
                     meta.Save();
                     sfx.Play("level");
-                    Toast("Unlocked: " + u.name);
+                    Toast(row.name.Split(new[] { "   " }, System.StringSplitOptions.None)[0] + (unlockTab == 0 ? " upgraded" : " unlocked"));
                 }
             }
             GUI.EndGroup();

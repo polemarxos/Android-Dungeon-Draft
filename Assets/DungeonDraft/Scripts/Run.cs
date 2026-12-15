@@ -14,8 +14,55 @@ namespace DungeonDraft
         public int runs, wins, bestFloor;
         public bool sound = true, fast;
         public bool seenHelp;
+        public List<int> sanctum = new List<int>();          // level per Db.Sanctum entry
+        public string tiles = "tiles_crypt", frame = "frame_plain";
+        public List<string> heroLooks = new List<string>();  // chosen hero colour ids
+        public int ascWon = -1;                              // highest Ascension level won (-1: no win yet)
+        public int asc;                                      // Ascension chosen for the next run
 
         public bool Has(string id) => unlocks.Contains(id);
+
+        public int Level(string sanctumId)
+        {
+            int i = Db.Sanctum.FindIndex(x => x.id == sanctumId);
+            return i >= 0 && i < sanctum.Count ? sanctum[i] : 0;
+        }
+
+        public void SetLevel(string sanctumId, int level)
+        {
+            int i = Db.Sanctum.FindIndex(x => x.id == sanctumId);
+            if (i < 0) return;
+            while (sanctum.Count < Db.Sanctum.Count) sanctum.Add(0);
+            sanctum[i] = level;
+        }
+
+        public bool OwnsCos(CosmeticDef c) => c.cost == 0 || Has("cos:" + c.id);
+        public int MaxAscension => Mathf.Min(GameInfo.MaxAscension, ascWon + 1);
+
+        public string HeroLook(string hero)
+        {
+            foreach (var l in heroLooks) { var c = Db.Cos(l); if (c != null && c.hero == hero) return l; }
+            return hero + "_default";
+        }
+
+        public void SetHeroLook(string hero, string id)
+        {
+            heroLooks.RemoveAll(l => { var c = Db.Cos(l); return c == null || c.hero == hero; });
+            heroLooks.Add(id);
+        }
+
+        /// <summary>Old saves: the three cheap perk unlocks become Sanctum levels; a past win opens Ascension 1.</summary>
+        void Migrate()
+        {
+            while (sanctum.Count < Db.Sanctum.Count) sanctum.Add(0);
+            if (unlocks.Remove("perk:hp")) SetLevel("vitality", Mathf.Max(Level("vitality"), 3));
+            if (unlocks.Remove("perk:gold")) SetLevel("purse", Mathf.Max(Level("purse"), 2));
+            if (unlocks.Remove("perk:hand")) SetLevel("hand", 1);
+            if (wins > 0 && ascWon < 0) ascWon = 0;
+            if (string.IsNullOrEmpty(tiles) || Db.Cos(tiles) == null) tiles = "tiles_crypt";
+            if (string.IsNullOrEmpty(frame) || Db.Cos(frame) == null) frame = "frame_plain";
+            asc = Mathf.Clamp(asc, 0, MaxAscension);
+        }
 
         const string Key = "dd_meta_v1";
         public static Meta Load()
@@ -23,10 +70,17 @@ namespace DungeonDraft
             try
             {
                 string s = PlayerPrefs.GetString(Key, "");
-                if (!string.IsNullOrEmpty(s)) return JsonUtility.FromJson<Meta>(s) ?? new Meta();
+                if (!string.IsNullOrEmpty(s))
+                {
+                    var m = JsonUtility.FromJson<Meta>(s) ?? new Meta();
+                    m.Migrate();
+                    return m;
+                }
             }
             catch (Exception e) { Debug.LogWarning("[DungeonDraft] meta load failed: " + e.Message); }
-            return new Meta();
+            var fresh = new Meta();
+            fresh.Migrate();
+            return fresh;
         }
         public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
 
@@ -61,6 +115,11 @@ namespace DungeonDraft
         public List<string> shopCards = new List<string>();
         public bool removedCard, boughtCard;
         public List<string> perkOffer = new List<string>();
+        // set from the Sanctum and Ascension when the run starts
+        public int asc;
+        public int restBase = 12, packSize = GameInfo.PackSize, rerolls, perkChoices = 2, revives, traderSlots, handBonus;
+        public float soulMul = 1f;
+        public int rewardSalt;
 
         public HeroDef H => Db.Hero(hero);
 
@@ -84,22 +143,37 @@ namespace DungeonDraft
         public int XpNeed => 10 + 6 * (level - 1);
         public bool BossFloor => floor == 5 || floor == 10;
         public string BossId => floor == 10 ? "boss_lich" : floor == 5 ? "boss_warden" : null;
-        public int DangerTarget => 3 + floor;
+        public int DangerTarget => 3 + floor + (asc >= 10 ? 2 : 0);
+        public int PackSize => packSize;
+        public bool Asc(int level) => asc >= level;
+        public int Price(int basePrice) => Asc(7) ? Mathf.RoundToInt(basePrice * 1.25f) : basePrice;
 
         public void ClampHp() { hp = Mathf.Clamp(hp, 0, MaxHp); }
 
         public static RunState New(HeroDef h, Meta meta, int seed = 0)
         {
+            int asc = Mathf.Clamp(meta.asc, 0, meta.MaxAscension);
             var r = new RunState
             {
                 hero = h.id,
-                baseMaxHp = h.hp + (meta.Has("perk:hp") ? 5 : 0),
+                baseMaxHp = h.hp + 2 * meta.Level("vitality"),
                 baseAtk = h.atk, baseDef = h.def, baseSpd = h.spd,
-                gold = meta.Has("perk:gold") ? 15 : 0,
+                gold = 8 * meta.Level("purse"),
                 seed = seed != 0 ? seed : UnityEngine.Random.Range(1, 999999),
+                asc = asc,
+                restBase = 12 - 2 * meta.Level("rest"),
+                packSize = GameInfo.PackSize + meta.Level("pack"),
+                rerolls = meta.Level("reroll"),
+                perkChoices = 2 + meta.Level("wisdom"),
+                revives = meta.Level("revive"),
+                traderSlots = meta.Level("trader"),
+                handBonus = meta.Level("hand"),
+                soulMul = (1f + 0.1f * asc) * (1f + 0.05f * meta.Level("harvest")),
             };
             for (int i = 0; i < 3; i++) r.gear[i] = h.gear[i] ?? "";
             r.deck.AddRange(h.deck);
+            if (asc >= 2) r.deck.Add("haunted_corridor");
+            if (asc >= 8) r.deck.Add("cursed_idol");
             r.hp = r.MaxHp;
             return r;
         }
@@ -153,7 +227,7 @@ namespace DungeonDraft
         /// <summary>Puts found gear into the backpack. Returns false (and sells it) when the pack is full.</summary>
         public bool Stash(string gearId)
         {
-            if (pack.Count < GameInfo.PackSize) { pack.Add(gearId); return true; }
+            if (pack.Count < PackSize) { pack.Add(gearId); return true; }
             gold += Db.Gear[gearId].price / 2;
             return false;
         }
@@ -172,7 +246,7 @@ namespace DungeonDraft
         public void Unequip(Slot s)
         {
             string old = gear[(int)s];
-            if (string.IsNullOrEmpty(old) || pack.Count >= GameInfo.PackSize) return;
+            if (string.IsNullOrEmpty(old) || pack.Count >= PackSize) return;
             gear[(int)s] = "";
             pack.Add(old);
             ClampHp();
@@ -194,7 +268,7 @@ namespace DungeonDraft
             var pool = new List<string>(deck);
             Shuffle(pool, rng);
             hand.Clear();
-            int n = GameInfo.HandSize + (meta.Has("perk:hand") ? 1 : 0) + extraDraw;
+            int n = GameInfo.HandSize + handBonus + extraDraw;
             extraDraw = 0;
             for (int i = 0; i < pool.Count && hand.Count < n; i++) hand.Add(pool[i]);
             placed.Clear();
@@ -216,11 +290,12 @@ namespace DungeonDraft
 
         public void MakeRewards(Meta meta)
         {
-            var rng = Rng(2);
+            var rng = Rng(2 + rewardSalt * 101);
             offer.Clear();
             var pool = new List<CardDef>();
             foreach (var c in Db.CardList) if (c.weight > 0 && meta.CardAvailable(c)) pool.Add(c);
-            for (int k = 0; k < 3 && pool.Count > 0; k++)
+            int choices = Asc(6) ? 2 : 3;
+            for (int k = 0; k < choices && pool.Count > 0; k++)
             {
                 var c = PickWeighted(pool, rng);
                 offer.Add(c.id);
@@ -237,7 +312,7 @@ namespace DungeonDraft
             foreach (var p in Db.Perks) if (PerkCount(p.id) < p.maxPicks) pool.Add(p);
             Shuffle(pool, rng);
             perkOffer.Clear();
-            for (int i = 0; i < 2 && i < pool.Count; i++) perkOffer.Add(pool[i].id);
+            for (int i = 0; i < perkChoices && i < pool.Count; i++) perkOffer.Add(pool[i].id);
         }
 
         public void MakeShop(Meta meta)
@@ -247,14 +322,14 @@ namespace DungeonDraft
             shopCards.Clear();
             removedCard = false;
             boughtCard = false;
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < 2 + (traderSlots >= 1 ? 1 : 0); i++)
             {
                 var g = RollGear(meta, rng, floor >= 6 ? 1 : 0, 2);
                 if (g != null && !shop.Contains(g.id)) shop.Add(g.id);
             }
             var pool = new List<CardDef>();
             foreach (var c in Db.CardList) if (c.weight > 0 && meta.CardAvailable(c)) pool.Add(c);
-            for (int k = 0; k < 2 && pool.Count > 0; k++)
+            for (int k = 0; k < 2 + (traderSlots >= 2 ? 1 : 0) && pool.Count > 0; k++)
             {
                 var c = PickWeighted(pool, rng);
                 shopCards.Add(c.id);
@@ -262,9 +337,23 @@ namespace DungeonDraft
             }
         }
 
-        public static int CardPrice(CardDef c) => c.type == CardType.Monster ? 12 : 18;
-        public const int RemovePrice = 15;
-        public int HealPrice => 12;
+        public int CardPrice(CardDef c) => Price(c.type == CardType.Monster ? 12 : 18);
+        public int GearPrice(GearDef g) => Price(g.price);
+        public int RemovePrice => Price(15);
+        public int HealPrice => Mathf.Max(2, restBase) * (Asc(3) ? 2 : 1);
+
+        /// <summary>New card choices after a floor (Sanctum: Second Look).</summary>
+        public bool Reroll(Meta meta)
+        {
+            if (rerolls <= 0 || offer.Count == 0) return false;
+            rerolls--;
+            rewardSalt++;
+            var keepPerks = new List<string>(perkOffer);
+            MakeRewards(meta);
+            perkOffer.Clear();
+            perkOffer.AddRange(keepPerks);
+            return true;
+        }
 
         /// <summary>Random gear between minR and maxR (inclusive), weighted towards the low end.</summary>
         public static GearDef RollGear(Meta meta, System.Random rng, int minR, int maxR)

@@ -460,11 +460,12 @@ namespace DungeonDraft
             return a;
         }
 
-        public void SpawnHero(HeroDef h)
+        public void SpawnHero(HeroDef h, CosmeticDef look = null)
         {
             if (hero != null) Destroy(hero.gameObject);
             var mb = new MB();
-            Art.Hero(mb, h);
+            if (look != null && look.hero == h.id) Art.Hero(mb, h, look.a, look.b);
+            else Art.Hero(mb, h);
             hero = Actor.Make(mb.ToMesh("hero"), lit, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot, 1.45f);
             heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
         }

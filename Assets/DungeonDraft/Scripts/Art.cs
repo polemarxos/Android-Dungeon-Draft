@@ -16,21 +16,68 @@ namespace DungeonDraft
 
         const float Half = 0.47f;
 
+        // ---- tile style (cosmetic) ----
+        static Color tStone = Pal.H("4B4553"), tLight = Pal.H("6A6375"), tDark = Pal.H("2E2A35"), tAccent = Pal.H("3F6A2E");
+        static float tSmooth = 0.15f;
+        static string tStyle = "tiles_crypt";
+
+        /// <summary>Picks the colours every tile is built with. Returns true if the style changed.</summary>
+        public static bool SetTileStyle(string id)
+        {
+            if (id == tStyle) return false;
+            tStyle = id;
+            tSmooth = 0.15f;
+            switch (id)
+            {
+                case "tiles_marble": tStone = Pal.H("8E8B95"); tLight = Pal.H("C2BFC8"); tDark = Pal.H("55525C"); tSmooth = 0.55f; break;
+                case "tiles_moss": tStone = Pal.H("454E40"); tLight = Pal.H("5E6852"); tDark = Pal.H("262C22"); tAccent = Pal.H("3F7A2A"); break;
+                case "tiles_sand": tStone = Pal.H("86694A"); tLight = Pal.H("AA8A62"); tDark = Pal.H("54412C"); break;
+                case "tiles_obsidian": tStone = Pal.H("231E2A"); tLight = Pal.H("332B3C"); tDark = Pal.H("110E15"); tAccent = Pal.H("8A4AF0"); tSmooth = 0.8f; break;
+                case "tiles_bone": tStone = Pal.H("B8AF9C"); tLight = Pal.H("D9D0BE"); tDark = Pal.H("7A715F"); break;
+                default: tStone = Pal.H("4B4553"); tLight = Pal.H("6A6375"); tDark = Pal.H("2E2A35"); break;
+            }
+            return true;
+        }
+
         /// <summary>Stone floor tile with low walls on the sides listed as closed (N, E, S, W).</summary>
         public static void Tile(MB mb, bool[] closed, Color tint, int seed)
         {
             var rnd = new System.Random(seed);
-            mb.Mat(0.15f, 0f, 1f);
+            mb.Mat(tSmooth, 0f, 1f);
             // base slab: its top sits just below 0 so the flagstones and every prop at floor level show above it
-            mb.Slab(new Vector3(0, -0.11f, 0), new Vector3(0.96f, 0.2f, 0.96f), Color.Lerp(Stone, tint, 0.12f), StoneDark);
+            mb.Slab(new Vector3(0, -0.11f, 0), new Vector3(0.96f, 0.2f, 0.96f), Color.Lerp(tStone, tint, 0.12f), tDark);
             // flagstones
             for (int x = 0; x < 3; x++)
                 for (int z = 0; z < 3; z++)
                 {
                     float k = 0.85f + (float)rnd.NextDouble() * 0.25f;
-                    var c = Pal.Mul(Color.Lerp(StoneLight, tint, 0.15f), k);
-                    mb.Slab(new Vector3(-0.3f + x * 0.3f, -0.007f + (float)rnd.NextDouble() * 0.004f, -0.3f + z * 0.3f), new Vector3(0.27f, 0.022f, 0.27f), c, StoneDark);
+                    var c = Pal.Mul(Color.Lerp(tLight, tint, 0.15f), k);
+                    mb.Slab(new Vector3(-0.3f + x * 0.3f, -0.007f + (float)rnd.NextDouble() * 0.004f, -0.3f + z * 0.3f), new Vector3(0.27f, 0.022f, 0.27f), c, tDark);
                 }
+            // style details: moss patches, glowing seams, little bones
+            if (tStyle == "tiles_moss")
+                for (int i = 0; i < 5; i++)
+                {
+                    float px = ((float)rnd.NextDouble() - 0.5f) * 0.8f, pz = ((float)rnd.NextDouble() - 0.5f) * 0.8f;
+                    mb.Disc(new Vector3(px, 0.012f, pz), 0.05f + (float)rnd.NextDouble() * 0.06f, 7, Pal.Mul(tAccent, 0.8f + (float)rnd.NextDouble() * 0.4f));
+                }
+            if (tStyle == "tiles_obsidian")
+            {
+                mb.Mat(0.2f);
+                for (int i = 1; i < 3; i++)
+                {
+                    float o = -0.45f + i * 0.3f;
+                    mb.Box(new Vector3(o, 0.006f, 0), new Vector3(0.012f, 0.004f, 0.88f), Pal.Glow("8A4AF0", 0.35f));
+                    mb.Box(new Vector3(0, 0.006f, o), new Vector3(0.88f, 0.004f, 0.012f), Pal.Glow("8A4AF0", 0.35f));
+                }
+            }
+            if (tStyle == "tiles_bone")
+                for (int i = 0; i < 3; i++)
+                {
+                    float px = ((float)rnd.NextDouble() - 0.5f) * 0.7f, pz = ((float)rnd.NextDouble() - 0.5f) * 0.7f;
+                    mb.Sphere(new Vector3(px, 0.025f, pz), new Vector3(0.03f, 0.025f, 0.035f), Pal.H("EDE6D6"), 6, 4);
+                }
+            mb.Mat(tSmooth, 0f, 1f);
             // walls
             Vector3[] dir = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
             for (int i = 0; i < 4; i++)
@@ -43,15 +90,15 @@ namespace DungeonDraft
                     {
                         float off = -0.36f + b * 0.24f;
                         float h = 0.16f + (float)rnd.NextDouble() * 0.06f;
-                        var c = Pal.Mul(Stone, 0.85f + (float)rnd.NextDouble() * 0.3f);
-                        mb.Slab(d * Half + side * off + Vector3.up * (h * 0.5f + 0.02f), Abs(side * 0.23f + d * 0.08f + Vector3.up * h), c, StoneDark);
+                        var c = Pal.Mul(tStone, 0.85f + (float)rnd.NextDouble() * 0.3f);
+                        mb.Slab(d * Half + side * off + Vector3.up * (h * 0.5f + 0.02f), Abs(side * 0.23f + d * 0.08f + Vector3.up * h), c, tDark);
                     }
                 }
                 else
                 {
                     // door posts either side of the opening
                     foreach (float s in new[] { -0.36f, 0.36f })
-                        mb.Slab(d * Half + side * s + Vector3.up * 0.12f, new Vector3(0.09f, 0.22f, 0.09f), StoneLight, StoneDark);
+                        mb.Slab(d * Half + side * s + Vector3.up * 0.12f, new Vector3(0.09f, 0.22f, 0.09f), tLight, tDark);
                 }
             }
             mb.Mat(0.1f);
@@ -668,10 +715,11 @@ namespace DungeonDraft
         }
 
         /// <summary>Hero figure at the origin facing +Z, about 0.34 tall.</summary>
-        public static void Hero(MB mb, HeroDef h)
+        public static void Hero(MB mb, HeroDef h) => Hero(mb, h, h.cloak, h.skin);
+
+        /// <summary>Hero figure with a chosen colour (cosmetic).</summary>
+        public static void Hero(MB mb, HeroDef h, Color cloak, Color skin)
         {
-            var cloak = h.cloak;
-            var skin = h.skin;
             var leather = Pal.H("5A3E2A");
             // legs and boots
             mb.Box(new Vector3(-0.028f, 0.05f, 0), new Vector3(0.034f, 0.1f, 0.04f), leather);

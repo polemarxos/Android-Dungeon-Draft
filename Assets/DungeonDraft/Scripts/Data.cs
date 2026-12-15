@@ -12,7 +12,8 @@ namespace DungeonDraft
         public static readonly Vector2Int Entrance = new Vector2Int(1, 0);
         public static readonly Vector2Int Exit = new Vector2Int(1, 4);
         public const int HandSize = 6;
-        public const int PackSize = 4;
+        public const int PackSize = 4;      // base backpack; the Sanctum adds slots
+        public const int MaxAscension = 10;
     }
 
     public enum CardType { Monster, Treasure, Support, Trap, Curse, Boss }
@@ -87,6 +88,28 @@ namespace DungeonDraft
         public int cost;
     }
 
+    /// <summary>A permanent, levelled Souls upgrade. Each level costs 'growth' times the last.</summary>
+    public class SanctumDef
+    {
+        public string id, name, text;
+        public int maxLevel, baseCost;
+        public float growth = 1.35f;
+        public int Cost(int level) => Mathf.RoundToInt(baseCost * Mathf.Pow(growth, level) / 5f) * 5;
+        public int TotalCost() { int t = 0; for (int i = 0; i < maxLevel; i++) t += Cost(i); return t; }
+    }
+
+    public enum CosKind { Tiles, Frame, Hero }
+
+    /// <summary>Looks only: dungeon tile styles, card frames and hero colours.</summary>
+    public class CosmeticDef
+    {
+        public string id, name;
+        public CosKind kind;
+        public string hero;     // for hero colours
+        public int cost;        // 0 = default, always owned
+        public Color a, b;      // swatch / main colours
+    }
+
     public static class Db
     {
         public static readonly Dictionary<string, CardDef> Cards = new Dictionary<string, CardDef>();
@@ -96,6 +119,27 @@ namespace DungeonDraft
         public static readonly List<HeroDef> Heroes = new List<HeroDef>();
         public static readonly List<PerkDef> Perks = new List<PerkDef>();
         public static readonly List<MetaUnlock> Unlocks = new List<MetaUnlock>();
+        public static readonly List<SanctumDef> Sanctum = new List<SanctumDef>();
+        public static readonly List<CosmeticDef> Cosmetics = new List<CosmeticDef>();
+
+        /// <summary>What each Ascension level adds (cumulative).</summary>
+        public static readonly string[] AscensionText =
+        {
+            "",
+            "Monsters have +10% HP",
+            "You start with a Haunted Corridor curse",
+            "Resting at camp costs double",
+            "Monsters have +1 ATK",
+            "Bosses have +25% HP",
+            "Only 2 card choices after each floor",
+            "The trader charges 25% more",
+            "You start with a Cursed Idol too",
+            "Monsters have +15% more HP",
+            "Bosses +1 ATK, danger target +2",
+        };
+
+        public static SanctumDef San(string id) { foreach (var x in Sanctum) if (x.id == id) return x; return null; }
+        public static CosmeticDef Cos(string id) { foreach (var x in Cosmetics) if (x.id == id) return x; return null; }
 
         public static Color TypeColor(CardType t)
         {
@@ -228,7 +272,7 @@ namespace DungeonDraft
             });
             Heroes.Add(new HeroDef
             {
-                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 2, def = 2, spd = 2, unlock = 40,
+                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 2, def = 2, spd = 2, unlock = 300,
                 text = "Goes for healing and shrines, and stays away from monsters when it can.",
                 gear = new[] { "holy_mace", "leather_vest", "" },
                 deck = new[] { "skeleton_crypt", "skeleton_crypt", "goblin_den", "rat_nest", "campfire", "shrine", "shrine", "library", "coin_cache", "spike_hall" },
@@ -236,7 +280,7 @@ namespace DungeonDraft
             });
             Heroes.Add(new HeroDef
             {
-                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 30, atk = 5, def = 0, spd = 1, unlock = 60,
+                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 30, atk = 5, def = 0, spd = 1, unlock = 500,
                 text = "Always takes the hardest fight on offer.",
                 gear = new[] { "greataxe", "", "" },
                 deck = new[] { "goblin_den", "goblin_den", "orc_barracks", "rat_nest", "spider_lair", "campfire", "campfire", "coin_cache", "blacksmith", "pit" },
@@ -255,19 +299,64 @@ namespace DungeonDraft
             Perks.Add(new PerkDef { id = "second_wind", name = "Second Wind", text = "Heal 4 after every won fight" });
 
             // ---------- Meta unlocks (Souls) ----------
-            Unlocks.Add(new MetaUnlock { id = "hero:cleric", name = "Cautious Cleric", text = "New hero: 26 HP, DEF 2, Holy Mace.", cost = 40 });
-            Unlocks.Add(new MetaUnlock { id = "hero:barbarian", name = "Reckless Barbarian", text = "New hero: 30 HP, ATK 5, Greataxe.", cost = 60 });
-            Unlocks.Add(new MetaUnlock { id = "card:wraith_gate", name = "Wraith Gate", text = "New monster room in the card rewards.", cost = 10 });
-            Unlocks.Add(new MetaUnlock { id = "card:relic_altar", name = "Relic Altar", text = "New treasure room: rare-or-better gear.", cost = 10 });
-            Unlocks.Add(new MetaUnlock { id = "card:gem_vein", name = "Gem Vein", text = "New treasure room: gold for each monster next to it.", cost = 10 });
-            Unlocks.Add(new MetaUnlock { id = "card:mimic_hall", name = "Mimic Hall", text = "New monster room that always drops gear.", cost = 15 });
-            Unlocks.Add(new MetaUnlock { id = "card:fountain", name = "Fountain", text = "New support room: one full heal.", cost = 15 });
-            Unlocks.Add(new MetaUnlock { id = "card:merchant", name = "Merchant Stall", text = "New support room: the hero buys potions.", cost = 15 });
-            Unlocks.Add(new MetaUnlock { id = "gear:vampire_fang", name = "Vampire Fang", text = "Legendary trinket in the loot.", cost = 25 });
-            Unlocks.Add(new MetaUnlock { id = "gear:warden_crown", name = "Crown of the Warden", text = "Legendary armour in the loot.", cost = 25 });
-            Unlocks.Add(new MetaUnlock { id = "perk:gold", name = "Nest Egg", text = "Start every run with +15 gold.", cost = 8 });
-            Unlocks.Add(new MetaUnlock { id = "perk:hp", name = "Hardy", text = "Every hero starts with +5 Max HP.", cost = 12 });
-            Unlocks.Add(new MetaUnlock { id = "perk:hand", name = "Big Hand", text = "Draw 7 cards a floor instead of 6.", cost = 20 });
+            InitMeta();
+            Unlocks.Add(new MetaUnlock { id = "hero:cleric", name = "Cautious Cleric", text = "New hero: 26 HP, DEF 2, Holy Mace.", cost = 300 });
+            Unlocks.Add(new MetaUnlock { id = "hero:barbarian", name = "Reckless Barbarian", text = "New hero: 30 HP, ATK 5, Greataxe.", cost = 500 });
+            Unlocks.Add(new MetaUnlock { id = "card:wraith_gate", name = "Wraith Gate", text = "New monster room in the card rewards.", cost = 100 });
+            Unlocks.Add(new MetaUnlock { id = "card:relic_altar", name = "Relic Altar", text = "New treasure room: rare-or-better gear.", cost = 120 });
+            Unlocks.Add(new MetaUnlock { id = "card:gem_vein", name = "Gem Vein", text = "New treasure room: gold for each monster next to it.", cost = 80 });
+            Unlocks.Add(new MetaUnlock { id = "card:mimic_hall", name = "Mimic Hall", text = "New monster room that always drops gear.", cost = 150 });
+            Unlocks.Add(new MetaUnlock { id = "card:fountain", name = "Fountain", text = "New support room: one full heal.", cost = 150 });
+            Unlocks.Add(new MetaUnlock { id = "card:merchant", name = "Merchant Stall", text = "New support room: the hero buys potions.", cost = 120 });
+            Unlocks.Add(new MetaUnlock { id = "gear:vampire_fang", name = "Vampire Fang", text = "Legendary trinket in the loot.", cost = 300 });
+            Unlocks.Add(new MetaUnlock { id = "gear:warden_crown", name = "Crown of the Warden", text = "Legendary armour in the loot.", cost = 300 });
+        }
+
+        static void S(string id, string name, string text, int max, int baseCost, float growth = 1.35f)
+            => Sanctum.Add(new SanctumDef { id = id, name = name, text = text, maxLevel = max, baseCost = baseCost, growth = growth });
+
+        static void K(string id, string name, CosKind kind, int cost, string a, string b, string hero = null)
+            => Cosmetics.Add(new CosmeticDef { id = id, name = name, kind = kind, cost = cost, a = Pal.H(a), b = Pal.H(b), hero = hero });
+
+        static void InitMeta()
+        {
+            S("vitality", "Vitality", "+2 Max HP for every hero", 10, 25);
+            S("purse", "Purse", "+8 starting gold", 5, 30);
+            S("rest", "Campfire Lore", "Resting at camp costs 2 gold less", 3, 40, 1.5f);
+            S("trader", "Trader's Favour", "+1 item at the camp trader", 2, 150, 1.6f);
+            S("reroll", "Second Look", "Reroll the card reward once per run", 3, 100, 1.4f);
+            S("pack", "Bigger Backpack", "+1 backpack slot", 2, 200, 1.7f);
+            S("hand", "Big Hand", "Draw 1 more card every floor", 1, 400);
+            S("wisdom", "Wisdom", "Choose from 3 perks on level-up instead of 2", 1, 350);
+            S("revive", "Second Chance", "Once per run, rise again at 30% HP when you would die", 1, 1200);
+            S("harvest", "Soul Harvest", "+5% souls from every run", 5, 150, 1.45f);
+
+            K("tiles_crypt", "Crypt Stone", CosKind.Tiles, 0, "4B4553", "6A6375");
+            K("tiles_marble", "White Marble", CosKind.Tiles, 250, "9A97A0", "C9C6CE");
+            K("tiles_moss", "Overgrown", CosKind.Tiles, 300, "4A5446", "3F6A2E");
+            K("tiles_sand", "Sandstone", CosKind.Tiles, 350, "8A6E4E", "B0916A");
+            K("tiles_obsidian", "Obsidian", CosKind.Tiles, 450, "2A2430", "7A3ADF");
+            K("tiles_bone", "Ossuary", CosKind.Tiles, 600, "D8CFBC", "8F8574");
+
+            K("frame_plain", "Plain", CosKind.Frame, 0, "6A5A7A", "2E2838");
+            K("frame_gilded", "Gilded", CosKind.Frame, 200, "F2C14E", "8A6A1E");
+            K("frame_bone", "Bone", CosKind.Frame, 250, "E8E0CC", "8F8574");
+            K("frame_arcane", "Arcane", CosKind.Frame, 350, "4FE0FF", "1A4A6A");
+            K("frame_infernal", "Infernal", CosKind.Frame, 450, "FF5A1F", "6A1A0A");
+            K("frame_royal", "Royal", CosKind.Frame, 700, "9A5AF0", "F2C14E");
+
+            K("rogue_default", "Midnight", CosKind.Hero, 0, "2E3B4E", "E0B48C", "rogue");
+            K("rogue_crimson", "Crimson", CosKind.Hero, 80, "8A2430", "E0B48C", "rogue");
+            K("rogue_forest", "Forest", CosKind.Hero, 120, "2E5A32", "E0B48C", "rogue");
+            K("rogue_shadow", "Shadow", CosKind.Hero, 200, "15121C", "C8A080", "rogue");
+            K("cleric_default", "Linen", CosKind.Hero, 0, "E8E2D0", "C99A72", "cleric");
+            K("cleric_azure", "Azure", CosKind.Hero, 80, "3A6AB0", "C99A72", "cleric");
+            K("cleric_gold", "Sunlit", CosKind.Hero, 120, "D8A83A", "C99A72", "cleric");
+            K("cleric_violet", "Violet", CosKind.Hero, 200, "6A3A9A", "C99A72", "cleric");
+            K("barbarian_default", "Rust", CosKind.Hero, 0, "8A3A22", "D9A27A", "barbarian");
+            K("barbarian_frost", "Frost", CosKind.Hero, 80, "4A7A9A", "D9A27A", "barbarian");
+            K("barbarian_ash", "Ash", CosKind.Hero, 120, "4A4A4A", "B98A6A", "barbarian");
+            K("barbarian_blood", "Blood", CosKind.Hero, 200, "6A0A10", "D9A27A", "barbarian");
         }
 
         public static HeroDef Hero(string id)

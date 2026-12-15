@@ -15,6 +15,7 @@ namespace DungeonDraft
         Summon,      // a skeleton joins at idx 0
         FightWon,
         HeroDie,
+        Revive,      // Second Chance: back at a HP
         Hurt,        // trap / poison / curse damage a, text s
         Heal,        // heal a
         Gold,        // +a gold (negative = paid)
@@ -114,14 +115,7 @@ namespace DungeonDraft
             if (amount <= 0) return false;
             run.hp -= amount;
             E(EvKind.Hurt, amount, why);
-            if (run.hp <= 0)
-            {
-                run.hp = 0;
-                result.died = true;
-                result.killer = why;
-                E(EvKind.HeroDie);
-                return true;
-            }
+            if (run.hp <= 0) return Dies(why);
             return false;
         }
 
@@ -131,6 +125,23 @@ namespace DungeonDraft
             E(EvKind.Xp, amount);
             int lv = run.AddXp(amount);
             for (int i = 0; i < lv; i++) E(EvKind.LevelUp, run.level);
+        }
+
+        /// <summary>The hero drops to 0 HP. Second Chance (Sanctum) brings them back once per run.</summary>
+        bool Dies(string killer)
+        {
+            if (run.revives > 0)
+            {
+                run.revives--;
+                run.hp = Mathf.Max(1, Mathf.CeilToInt(run.MaxHp * 0.3f));
+                E(EvKind.Revive, run.hp, "Second Chance!");
+                return false;
+            }
+            run.hp = 0;
+            result.died = true;
+            result.killer = killer;
+            E(EvKind.HeroDie);
+            return true;
         }
 
         int TrapDamage(int d) => run.HasPerk("nimble") ? Mathf.Max(1, d / 2) : d;
@@ -193,6 +204,7 @@ namespace DungeonDraft
                 result.souls += 1 + run.floor / 2;
                 if (run.floor >= GameInfo.Floors) { result.victory = true; result.souls += 10; }
             }
+            result.souls = Mathf.RoundToInt(result.souls * run.soulMul);
             run.souls += result.souls;
         }
 
@@ -344,6 +356,12 @@ namespace DungeonDraft
                 def_ = m.def + (scale ? f / 4 : 0),
                 spd = m.spd, undead = m.undead, art = m.art, skin = m.skin,
             };
+            // Ascension
+            bool boss = m.summonEvery > 0 || m.drain > 0;
+            float hpMul = 1f + (run.Asc(1) ? 0.1f : 0f) + (run.Asc(9) ? 0.15f : 0f) + (boss && run.Asc(5) ? 0.25f : 0f);
+            foe.max = Mathf.Max(1, Mathf.RoundToInt(foe.max * hpMul));
+            if (run.Asc(4)) foe.atk += 1;
+            if (boss && run.Asc(10)) foe.atk += 1;
             foe.hp = foe.max;
             return foe;
         }
@@ -501,14 +519,7 @@ namespace DungeonDraft
                     d.idx = i;
                     d.b = fo.hp;
                 }
-                if (run.hp <= 0)
-                {
-                    run.hp = 0;
-                    result.died = true;
-                    result.killer = fo.name;
-                    E(EvKind.HeroDie);
-                    return true;
-                }
+                if (run.hp <= 0 && Dies(fo.name)) return true;
                 if (fo.def.regen > 0 && fo.hp < fo.max)
                 {
                     fo.hp = Mathf.Min(fo.max, fo.hp + fo.def.regen);

@@ -87,6 +87,7 @@ namespace DungeonDraft
             sfx = Sfx.Create(transform);
             sfx.on = meta.sound;
             walkSpeed = meta.fast ? 2f : 1f;
+            Art.SetTileStyle(meta.tiles);
             dio.RenderCardArt();
             InitUI();
             ShowTitle();
@@ -110,7 +111,7 @@ namespace DungeonDraft
             board = DemoBoard();
             dio.ClearBoard();
             dio.SyncBoard(board);
-            dio.SpawnHero(Db.Heroes[0]);
+            dio.SpawnHero(Db.Heroes[0], Db.Cos(meta.HeroLook(Db.Heroes[0].id)));
             dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(0.1f, 0.02f, -0.1f));
             dio.hero.Face(Vector3.forward);
             dio.SetCombos(board.Combos());
@@ -162,7 +163,7 @@ namespace DungeonDraft
             sel = -1;
             dio.ClearBoard();
             dio.SyncBoard(board);
-            dio.SpawnHero(run.H);
+            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)));
             heroCell = GameInfo.Entrance;
             dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.12f));
             dio.hero.Face(Vector3.forward);
@@ -509,6 +510,12 @@ namespace DungeonDraft
                 case EvKind.FightWon:
                     inFight = false;
                     return 0.25f;
+                case EvKind.Revive:
+                    hero.Hit(Pal.H("FFE070"));
+                    Float(Above(hero, 0.75f), "SECOND CHANCE!", Pal.H("FFE070"), 1.4f, true);
+                    sfx.Play("level");
+                    dio.shake = 0.6f;
+                    return 1.0f;
                 case EvKind.HeroDie:
                     hero.Die();
                     sfx.Play("lose");
@@ -613,7 +620,7 @@ namespace DungeonDraft
             board = b;
             dio.ClearBoard();
             dio.SyncBoard(board);
-            dio.SpawnHero(run.H);
+            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)));
             dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(-0.22f, 0.02f, -0.18f));
             dio.hero.Face(new Vector3(0.6f, 0, 0.5f));
         }
@@ -639,12 +646,30 @@ namespace DungeonDraft
             endSouls = run.souls;
             meta.souls += run.souls;
             meta.totalSouls += run.souls;
-            if (won) meta.wins++;
+            if (won) { meta.wins++; meta.ascWon = Mathf.Max(meta.ascWon, run.asc); }
             meta.bestFloor = Mathf.Max(meta.bestFloor, won ? GameInfo.Floors : run.floor);
             meta.Save();
             RunState.Clear();
             scr = Scr.End;
             sfx.Play(won ? "win" : "lose");
+        }
+
+        /// <summary>Applies a new tile style: re-renders the card pictures and rebuilds the visible dungeon.</summary>
+        void ApplyTiles()
+        {
+            if (!Art.SetTileStyle(meta.tiles)) return;
+            dio.RebuildArt();
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            if (scr == Scr.Title || scr == Scr.Unlocks || scr == Scr.Heroes) dio.SetCombos(board.Combos());
+        }
+
+        void RefreshTitleHero()
+        {
+            if (run != null) return;
+            dio.SpawnHero(Db.Heroes[0], Db.Cos(meta.HeroLook(Db.Heroes[0].id)));
+            dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(0.1f, 0.02f, -0.1f));
+            dio.hero.Face(Vector3.forward);
         }
 
         void AbandonRun()
@@ -678,9 +703,9 @@ namespace DungeonDraft
         void BuyGear(int i)
         {
             var g = Db.Gear[run.shop[i]];
-            if (run.gold < g.price) { Toast("Not enough gold"); return; }
-            if (run.pack.Count >= GameInfo.PackSize) { Toast("Your backpack is full"); return; }
-            run.gold -= g.price;
+            if (run.gold < run.GearPrice(g)) { Toast("Not enough gold"); return; }
+            if (run.pack.Count >= run.PackSize) { Toast("Your backpack is full"); return; }
+            run.gold -= run.GearPrice(g);
             run.pack.Add(g.id);
             run.shop.RemoveAt(i);
             sfx.Play("coin");
@@ -690,7 +715,7 @@ namespace DungeonDraft
         void BuyCard(int i)
         {
             var c = Db.Cards[run.shopCards[i]];
-            int price = RunState.CardPrice(c);
+            int price = run.CardPrice(c);
             if (run.gold < price) { Toast("Not enough gold"); return; }
             run.gold -= price;
             run.deck.Add(c.id);
@@ -701,8 +726,8 @@ namespace DungeonDraft
 
         void RemoveCard(int deckIdx)
         {
-            if (run.removedCard || run.gold < RunState.RemovePrice || run.deck.Count <= 8) return;
-            run.gold -= RunState.RemovePrice;
+            if (run.removedCard || run.gold < run.RemovePrice || run.deck.Count <= 8) return;
+            run.gold -= run.RemovePrice;
             run.deck.RemoveAt(deckIdx);
             run.removedCard = true;
             deckView = deckRemove = false;

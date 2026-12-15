@@ -83,7 +83,17 @@ namespace DungeonDraft
             scr = Scr.Heroes;
             yield return Shot("heroes");
             scr = Scr.Unlocks;
-            yield return Shot("unlocks");
+            unlockTab = 0;
+            yield return Shot("sanctum_upgrades");
+            unlockTab = 1;
+            yield return Shot("sanctum_unlocks");
+            unlockTab = 2;
+            yield return Shot("sanctum_style");
+            unlockTab = 0;
+            meta.ascWon = 4; meta.asc = 3;
+            scr = Scr.Heroes;
+            yield return Shot("heroes_ascension");
+            meta.ascWon = -1; meta.asc = 0;
 
             // a run with a fixed seed
             RunState.Clear();
@@ -201,6 +211,20 @@ namespace DungeonDraft
             yield return WaitWalk(60f, "combos_walk", 1.6f);
             if (scr == Scr.Reward) { yield return Shot("combos_reward"); }
 
+            // cosmetics: obsidian tiles, gilded frames, crimson rogue
+            meta.tiles = "tiles_obsidian"; meta.frame = "frame_gilded"; meta.SetHeroLook("rogue", "rogue_crimson");
+            run = RunState.New(Db.Heroes[0], meta, 4321);
+            ApplyTiles();
+            BeginFloor(true);
+            AutoBuild();
+            yield return Shot("style_obsidian_gilded", 1.5f);
+            meta.tiles = "tiles_moss"; meta.frame = "frame_arcane";
+            ApplyTiles();
+            BeginFloor(true);
+            yield return Shot("style_moss_arcane", 1.5f);
+            meta.tiles = "tiles_crypt"; meta.frame = "frame_plain";
+            ApplyTiles();
+
             // the Lich King
             run = RunState.New(Db.Heroes[2], meta, 99);
             run.floor = 10;
@@ -225,8 +249,9 @@ namespace DungeonDraft
         /// <summary>Plays whole runs on its own, fast, with random choices, checking the game's state after every step.</summary>
         IEnumerator Soak(int runs)
         {
-            meta = new Meta { seenHelp = true, souls = 500 };
+            meta = new Meta { seenHelp = true, souls = 500, ascWon = 10 };
             foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            while (meta.sanctum.Count < Db.Sanctum.Count) meta.sanctum.Add(0);
             Time.timeScale = 4f;
             // nothing needs drawing while it plays: the cloud machine renders in software and would take far too long
             soakFast = true;
@@ -236,6 +261,9 @@ namespace DungeonDraft
             for (int k = 0; k < runs; k++)
             {
                 RunState.Clear();
+                // mix difficulty and upgrades: normal, Ascension 5, Ascension 10; every second run with all upgrades
+                meta.asc = (k % 3) * 5;
+                foreach (var sd in Db.Sanctum) meta.SetLevel(sd.id, k % 2 == 1 ? sd.maxLevel : 0);
                 run = RunState.New(Db.Heroes[k % Db.Heroes.Count], meta, 1000 + k * 17);
                 BeginFloor(true);
                 int guardFloors = 0;
@@ -291,11 +319,12 @@ namespace DungeonDraft
                     while (scr == Scr.Walk && t < 90f) { t += Time.unscaledDeltaTime; yield return null; }
                     if (scr == Scr.Walk) { Fail("walk stuck on floor " + run.floor); break; }
                     floors++;
-                    if (scr == Scr.End) { if (endWon) wins++; soakLog.Add("soak run " + (k + 1) + " " + run.H.name + ": " + (endWon ? "won" : "died on floor " + endFloor + " to " + endKiller)); break; }
+                    if (scr == Scr.End) { if (endWon) wins++; soakLog.Add("soak run " + (k + 1) + " " + run.H.name + " A" + run.asc + (k % 2 == 1 ? " +upgrades" : "") + ": " + (endWon ? "won" : "died on floor " + endFloor + " to " + endKiller) + ", " + endSouls + " souls"); break; }
                     Check("after floor " + run.floor);
                     Debug.Log("[DungeonDraft] soak run " + (k + 1) + " cleared floor " + run.floor);
 
                     // ---- reward ----
+                    if (scr == Scr.Reward && rewardStep == 0 && run.rerolls > 0 && rnd.NextDouble() < 0.5) { int before = run.offer.Count; run.Reroll(meta); if (run.offer.Count != before) Fail("reroll changed the number of choices"); }
                     if (scr == Scr.Reward && rewardStep == 0) RewardPicked(rnd.NextDouble() < 0.2 || run.offer.Count == 0 ? null : run.offer[rnd.Next(run.offer.Count)]);
                     int pg = 0;
                     while (scr == Scr.Reward && pg++ < 10) { if (run.perkOffer.Count == 0) { Fail("reward screen with no perk offer"); break; } PerkPicked(run.perkOffer[rnd.Next(run.perkOffer.Count)]); }
@@ -309,8 +338,8 @@ namespace DungeonDraft
                     }
                     if (run.shop.Count > 0 && rnd.NextDouble() < 0.6) BuyGear(rnd.Next(run.shop.Count));
                     if (run.shopCards.Count > 0 && rnd.NextDouble() < 0.4) BuyCard(rnd.Next(run.shopCards.Count));
-                    if (rnd.NextDouble() < 0.4 && !run.removedCard && run.gold >= RunState.RemovePrice && run.deck.Count > 8) RemoveCard(rnd.Next(run.deck.Count));
-                    if (rnd.NextDouble() < 0.4 && run.Eq(Slot.Trinket) != null && run.pack.Count < GameInfo.PackSize) run.Unequip(Slot.Trinket);
+                    if (rnd.NextDouble() < 0.4 && !run.removedCard && run.gold >= run.RemovePrice && run.deck.Count > 8) RemoveCard(rnd.Next(run.deck.Count));
+                    if (rnd.NextDouble() < 0.4 && run.Eq(Slot.Trinket) != null && run.pack.Count < run.PackSize) run.Unequip(Slot.Trinket);
                     Check("camp floor " + run.floor);
                     run.Save();
                     var back = RunState.Load();
@@ -333,7 +362,8 @@ namespace DungeonDraft
             if (run == null) return;
             if (run.hp < 0 || run.hp > run.MaxHp) Fail(where + ": hp " + run.hp + "/" + run.MaxHp);
             if (run.gold < 0) Fail(where + ": gold " + run.gold);
-            if (run.pack.Count > GameInfo.PackSize) Fail(where + ": pack " + run.pack.Count);
+            if (run.pack.Count > run.PackSize) Fail(where + ": pack " + run.pack.Count);
+            if (run.revives < 0 || run.rerolls < 0) Fail(where + ": revives " + run.revives + ", rerolls " + run.rerolls);
             if (run.deck.Count < 8) Fail(where + ": deck " + run.deck.Count);
             foreach (var id in run.deck) if (!Db.Cards.ContainsKey(id)) Fail(where + ": unknown card " + id);
             foreach (var id in run.pack) if (!Db.Gear.ContainsKey(id)) Fail(where + ": unknown gear " + id);
