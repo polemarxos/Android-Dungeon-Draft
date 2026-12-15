@@ -473,7 +473,7 @@ namespace DungeonDraft
         public void HideHero() { if (hero != null) { Destroy(hero.gameObject); hero = null; } }
 
         // ---------------------------------------------------------------- glow overlays
-        public void SetSlots(Board b, bool show = true)
+        public void SetSlots(Board b, bool show = true, Dictionary<Vector2Int, List<ComboKind>> hints = null, Vector2Int? guide = null)
         {
             if (b == null || !show) { slotsF.sharedMesh = null; return; }
             var mb = new MB();
@@ -484,8 +484,11 @@ namespace DungeonDraft
                     if (b.Node(p)) continue;
                     bool ok = b.CanPlace(p);
                     var c = ok ? new Color(1f, 0.82f, 0.4f, 0.55f) : new Color(0.5f, 0.45f, 0.7f, 0.12f);
-                    Frame(mb, Cell(p) + Vector3.up * 0.02f, ok ? 0.42f : 0.4f, ok ? 0.045f : 0.02f, c);
-                    if (ok) Fill(mb, Cell(p) + Vector3.up * 0.015f, 0.4f, new Color(1f, 0.75f, 0.3f, 0.08f));
+                    bool combo = ok && hints != null && hints.ContainsKey(p);
+                    if (combo) c = ComboColor(hints[p][0]);
+                    if (guide != null) { c = p == guide.Value ? new Color(0.4f, 1f, 0.5f, 0.95f) : new Color(0.5f, 0.45f, 0.7f, 0.1f); ok = p == guide.Value; combo = false; }
+                    Frame(mb, Cell(p) + Vector3.up * 0.02f, ok ? 0.42f : 0.4f, ok ? (combo || guide != null ? 0.07f : 0.045f) : 0.02f, c);
+                    if (ok) Fill(mb, Cell(p) + Vector3.up * 0.015f, 0.4f, combo || guide != null ? new Color(c.r, c.g, c.b, 0.2f) : new Color(1f, 0.75f, 0.3f, 0.08f));
                 }
             slotsF.sharedMesh = mb.ToMesh("slots");
         }

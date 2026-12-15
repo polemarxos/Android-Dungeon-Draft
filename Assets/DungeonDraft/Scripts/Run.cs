@@ -19,6 +19,8 @@ namespace DungeonDraft
         public List<string> heroLooks = new List<string>();  // chosen hero colour ids
         public int ascWon = -1;                              // highest Ascension level won (-1: no win yet)
         public int asc;                                      // Ascension chosen for the next run
+        public List<string> discovered = new List<string>(); // combo kinds found (combo book)
+        public bool tutorialDone;
 
         public bool Has(string id) => unlocks.Contains(id);
 
@@ -59,6 +61,7 @@ namespace DungeonDraft
             if (unlocks.Remove("perk:gold")) SetLevel("purse", Mathf.Max(Level("purse"), 2));
             if (unlocks.Remove("perk:hand")) SetLevel("hand", 1);
             if (wins > 0 && ascWon < 0) ascWon = 0;
+            if (runs > 0) tutorialDone = true;
             if (string.IsNullOrEmpty(tiles) || Db.Cos(tiles) == null) tiles = "tiles_crypt";
             if (string.IsNullOrEmpty(frame) || Db.Cos(frame) == null) frame = "frame_plain";
             asc = Mathf.Clamp(asc, 0, MaxAscension);
@@ -120,6 +123,8 @@ namespace DungeonDraft
         public int restBase = 12, packSize = GameInfo.PackSize, rerolls, perkChoices = 2, revives, traderSlots, handBonus;
         public float soulMul = 1f;
         public int rewardSalt;
+        public bool tutorial;
+        public int tutStep;
 
         public HeroDef H => Db.Hero(hero);
 

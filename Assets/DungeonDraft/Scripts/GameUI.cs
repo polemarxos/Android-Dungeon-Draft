@@ -74,7 +74,7 @@ namespace DungeonDraft
             Layout();
             switch (scr)
             {
-                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: return Top + 36f * U;
+                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: case Scr.Book: return Top + 36f * U;
                 case Scr.Build: return Top + 25f * U;
                 default: return Top + 19f * U;
             }
@@ -86,8 +86,9 @@ namespace DungeonDraft
             Layout();
             switch (scr)
             {
-                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: return Screen.height - Bot - 60f * U;
-                case Scr.Build: return Screen.height - Bot - 53f * U;
+                case Scr.Title: return Screen.height - Bot - 71f * U;
+                case Scr.Heroes: case Scr.Unlocks: case Scr.Book: return Screen.height - Bot - 60f * U;
+                case Scr.Build: return Screen.height - Bot - 56.5f * U;
                 case Scr.Walk: case Scr.End: return Screen.height - Bot - 16f * U;
                 default: return Top + 19f * U + CampSceneH();
             }
@@ -216,7 +217,8 @@ namespace DungeonDraft
             Rect head = new Rect(r.x, r.y, r.width, r.height * 0.2f);
             RR(head, new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha), 1.6f * k);
             Fill(new Rect(head.x, head.yMax - head.height * 0.3f, head.width, head.height * 0.3f), new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha));
-            FitTxt(new Rect(head.x + pad * 0.6f, head.y, head.width - pad * 1.2f, head.height), c.name.ToUpperInvariant(), 2.7f * k, new Color(1, 0.97f, 0.9f, alpha), fTitle);
+            float np = meta != null && meta.frame != "frame_plain" ? pad * 1.5f : pad * 0.6f;
+            FitTxt(new Rect(head.x + np, head.y, head.width - np * 2f, head.height), c.name.ToUpperInvariant(), 2.7f * k, new Color(1, 0.97f, 0.9f, alpha), fTitle);
             // danger cost
             if (c.cost > 0)
             {
@@ -297,6 +299,7 @@ namespace DungeonDraft
                 case Scr.Reward: DrawHud(); DrawReward(); break;
                 case Scr.Camp: DrawHud(); DrawCamp(); break;
                 case Scr.End: DrawEnd(); break;
+                case Scr.Book: DrawBook(); break;
             }
             blockBase = false;
             DrawFloaters();
@@ -423,6 +426,24 @@ namespace DungeonDraft
                     Txt(r, s, 2.1f, new Color(col.r * 0.4f + 0.6f, col.g * 0.4f + 0.6f, col.b * 0.4f + 0.6f), TextAnchor.MiddleCenter, fBold, false);
                 }
             }
+            if (scr == Scr.Build && hints.Count > 0 && !TutGuided)
+            {
+                foreach (var kv in hints)
+                {
+                    var gp = dio.WorldToGui(Diorama.Cell(kv.Key) + Vector3.up * 0.1f, out bool vis);
+                    if (!vis) continue;
+                    var names = new List<string>();
+                    foreach (var k in kv.Value) names.Add("+" + Combo.Short(k));
+                    string s = string.Join(" ", names);
+                    var st = St(fBold, 2.3f, TextAnchor.MiddleCenter, false);
+                    float w = st.CalcSize(new GUIContent(s)).x + 2.4f * U;
+                    Rect r = new Rect(gp.x - w * 0.5f, gp.y - 2f * U, w, 4f * U);
+                    var col = Diorama.ComboColor(kv.Value[0]);
+                    RR(r, new Color(col.r * 0.35f, col.g * 0.35f, col.b * 0.35f, 0.92f), 2f);
+                    RRLine(r, new Color(col.r, col.g, col.b, 1f), Mathf.Max(1f, U * 0.25f), 2f);
+                    Txt(r, s, 2.3f, Color.white, TextAnchor.MiddleCenter, fBold, false);
+                }
+            }
             if (scr == Scr.Walk && inFight)
             {
                 for (int i = 0; i < foes.Count; i++)
@@ -446,17 +467,26 @@ namespace DungeonDraft
             float yButtons = Screen.height - Bot - 10.5f * U;
             float handH = 24f * U, cardW = 16f * U;
             float yHand = yButtons - handH - 1.5f * U;
-            float yDetail = yHand - 12f * U;
+            float yDetail = yHand - 15.5f * U;
 
             // detail / hint strip
-            Rect det = new Rect(X0 + 2f * U, yDetail, CW - 4f * U, 10.5f * U);
+            Rect det = new Rect(X0 + 2f * U, yDetail, CW - 4f * U, 14f * U);
             Panel(det, 0.95f);
-            if (sel >= 0 && sel < run.hand.Count)
+            if (TutGuided || (Tut && run.tutStep >= TutCard.Length))
+            {
+                RRLine(det, Pal.H("6CF08A"), U * 0.5f, 2.2f);
+                Txt(new Rect(det.x + 2.5f * U, det.y + 0.6f * U, det.width - 26f * U, 4.5f * U), "GUIDE  " + Mathf.Min(run.tutStep + 1, TutText.Length) + " / " + TutText.Length, 2.8f, Pal.H("6CF08A"), TextAnchor.MiddleLeft, fTitle, false);
+                Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 8.5f * U), TutText[Mathf.Min(run.tutStep, TutText.Length - 1)], 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
+                if (Button(new Rect(det.xMax - 22f * U, det.y + 0.8f * U, 20f * U, 4.6f * U), "Skip guide", Btn.Ghost, true, 2.4f)) SkipTutorial();
+            }
+            else if (sel >= 0 && sel < run.hand.Count)
             {
                 var c = Db.Cards[run.hand[sel]];
                 var tc = Db.TypeColor(c.type);
                 Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 4.5f * U), c.name + "   ·   " + Db.TypeName(c.type) + (c.cost > 0 ? "   ·   Danger " + c.cost : ""), 3f, new Color(tc.r * 0.5f + 0.5f, tc.g * 0.5f + 0.5f, tc.b * 0.5f + 0.5f), TextAnchor.MiddleLeft, fBold, false);
-                Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 5f * U), c.text, 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
+                Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 4.5f * U), c.text, 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
+                string help = Board.ComboHelp(c);
+                if (help != null) Txt(new Rect(det.x + 2.5f * U, det.y + 9.4f * U, det.width - 5f * U, 4.2f * U), help, 2.45f, Pal.H("8FD0FF"), TextAnchor.UpperLeft, fBold, false);
             }
             else
             {
@@ -490,10 +520,16 @@ namespace DungeonDraft
                 }
                 if (sel >= 0 && sel < n && cardRects[sel].Contains(ev.mousePosition) && pressIdx < 0) { pressIdx = sel; pressPos = ev.mousePosition; ev.Use(); }
             }
+            int tutCard = TutGuided && sel < 0 ? run.hand.IndexOf(TutCard[run.tutStep]) : -1;
             for (int i = 0; i < n; i++)
             {
                 if (i == sel) continue;
                 CardFace(cardRects[i], Db.Cards[run.hand[i]], false, dragging && i == pressIdx ? 0.3f : 1f);
+                if (i == tutCard)
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+                    RRLine(cardRects[i], new Color(0.4f, 1f, 0.5f, 0.6f + 0.4f * pulse), U * (0.6f + 0.4f * pulse), 1.6f);
+                }
             }
             if (sel >= 0 && sel < n)
             {
@@ -831,7 +867,7 @@ namespace DungeonDraft
             Txt(new Rect(X0, y + 10f * U, CW, 12f * U), "DRAFT", 10.5f, GoldC, TextAnchor.MiddleCenter, fTitle);
             Txt(new Rect(X0 + 6f * U, y + 22f * U, CW - 12f * U, 5f * U), GameInfo.Tagline, 3.2f, Ink, TextAnchor.MiddleCenter, fBody);
 
-            float by = Screen.height - Bot - 58f * U;
+            float by = Screen.height - Bot - 69f * U;
             float bx = X0 + 14f * U, bw = CW - 28f * U;
             bool has = RunState.Exists;
             if (has)
@@ -848,6 +884,8 @@ namespace DungeonDraft
             }
             by += 11f * U;
             if (Button(new Rect(bx, by, bw, 9f * U), "Sanctum   ·   " + meta.souls + " souls", Btn.Normal, true, 3.6f)) { scr = Scr.Unlocks; listScroll = 0f; }
+            by += 11f * U;
+            if (Button(new Rect(bx, by, bw, 9f * U), "Combo book   ·   " + meta.discovered.Count + " / " + System.Enum.GetValues(typeof(ComboKind)).Length, Btn.Normal, true, 3.6f)) { scr = Scr.Book; listScroll = 0f; }
             by += 11f * U;
             float hw = (bw - 2f * U) / 2f;
             if (Button(new Rect(bx, by, hw, 8f * U), meta.sound ? "Sound on" : "Sound off", Btn.Ghost, true, 3f)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
@@ -1134,6 +1172,51 @@ namespace DungeonDraft
                 if (last) { help = false; meta.seenHelp = true; meta.Save(); }
                 else helpPage++;
             }
+        }
+
+        // ---------------------------------------------------------------- combo book
+        void DrawBook()
+        {
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
+            float y = Top + 3f * U;
+            var kinds = (ComboKind[])System.Enum.GetValues(typeof(ComboKind));
+            Txt(new Rect(X0, y, CW, 8f * U), "COMBO BOOK", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 8f * U;
+            Txt(new Rect(X0, y, CW, 5f * U), meta.discovered.Count + " of " + kinds.Length + " found  ·  each new one gives +10 souls", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            y += 7f * U;
+            Rect list = new Rect(X0 + 3f * U, y, CW - 6f * U, Screen.height - Bot - 14f * U - y);
+            float rowH = 25f * U;
+            float maxScroll = Mathf.Max(0f, kinds.Length * (rowH + 1.5f * U) - list.height);
+            HandleListDrag(list, maxScroll);
+            GUI.BeginGroup(list);
+            float ry = -listScroll;
+            foreach (var k in kinds)
+            {
+                Rect r = new Rect(0, ry, list.width, rowH);
+                ry += rowH + 1.5f * U;
+                if (r.yMax < 0 || r.y > list.height) continue;
+                bool found = meta.discovered.Contains(k.ToString());
+                Panel(r, found ? 1f : 0.7f);
+                var ex = Combo.Example(k);
+                float cw = 14f * U, ch = 21f * U;
+                Rect c1 = new Rect(r.x + 2f * U, r.y + 2f * U, cw, ch), c2 = new Rect(c1.xMax + 4f * U, c1.y, cw, ch);
+                if (found)
+                {
+                    CardFace(c1, Db.Cards[ex[0]], false);
+                    CardFace(c2, Db.Cards[ex[1]], false);
+                }
+                else
+                {
+                    foreach (var cr in new[] { c1, c2 }) { RR(cr, new Color(0.12f, 0.1f, 0.15f, 1f), 1.6f); Txt(cr, "?", 7f, new Color(1, 1, 1, 0.2f), TextAnchor.MiddleCenter, fTitle, false); }
+                }
+                var col = Diorama.ComboColor(k);
+                Txt(new Rect(c1.xMax, c1.y, 4f * U, ch), "+", 4.5f, found ? new Color(col.r, col.g, col.b, 1f) : Dim, TextAnchor.MiddleCenter, fTitle, false);
+                float tx = c2.xMax + 3f * U, tw = r.xMax - tx - 2.5f * U;
+                Txt(new Rect(tx, r.y + 2f * U, tw, 5.5f * U), found ? Combo.Title(k).ToUpperInvariant() : "???", 3.4f, found ? new Color(col.r * 0.5f + 0.5f, col.g * 0.5f + 0.5f, col.b * 0.5f + 0.5f) : Dim, TextAnchor.MiddleLeft, fTitle, false);
+                Txt(new Rect(tx, r.y + 8f * U, tw, 15f * U), found ? Combo.Explain(k) : "Not found yet. Try placing different rooms side by side: the glowing labels show when a spot makes a combo.", 2.6f, found ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
+            }
+            GUI.EndGroup();
+            if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Back", Btn.Normal)) scr = Scr.Title;
         }
     }
 }

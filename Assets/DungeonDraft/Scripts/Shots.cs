@@ -95,6 +95,31 @@ namespace DungeonDraft
             yield return Shot("heroes_ascension");
             meta.ascWon = -1; meta.asc = 0;
 
+            // combo book (a few found) and the guided first floor
+            meta.discovered.AddRange(new[] { "Nest", "Spikes", "Scroll" });
+            scr = Scr.Book;
+            listScroll = 0f;
+            yield return Shot("combo_book");
+            meta.tutorialDone = false;
+            StartRun(Db.Heroes[0]);
+            yield return Shot("guide_1", 1.5f);
+            sel = 0;
+            yield return Shot("guide_card_selected", 0.4f);
+            PlaceCard(run.hand.IndexOf("goblin_den"), new Vector2Int(1, 1));
+            yield return Shot("guide_2", 0.5f);
+            PlaceCard(run.hand.IndexOf("goblin_den"), new Vector2Int(1, 2));
+            PlaceCard(run.hand.IndexOf("spike_hall"), new Vector2Int(2, 2));
+            PlaceCard(run.hand.IndexOf("campfire"), new Vector2Int(1, 3));
+            if (run.tutStep != 4) Fail("guide did not advance to the last step (" + run.tutStep + ")");
+            yield return Shot("guide_done", 0.5f);
+            run.hand.Add("rat_nest");
+            sel = run.hand.IndexOf("rat_nest");
+            yield return Shot("hints_selected", 0.4f);
+            run.hand.Remove("rat_nest");
+            sel = -1;
+            SkipTutorial();
+            ShowTitle();
+
             // a run with a fixed seed
             RunState.Clear();
             run = RunState.New(Db.Heroes[0], meta, 4242);

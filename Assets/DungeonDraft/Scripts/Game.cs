@@ -14,7 +14,7 @@ namespace DungeonDraft
         }
     }
 
-    public enum Scr { Title, Heroes, Unlocks, Build, Walk, Reward, Camp, End }
+    public enum Scr { Title, Heroes, Unlocks, Build, Walk, Reward, Camp, End, Book }
 
     class Floater
     {
@@ -44,6 +44,23 @@ namespace DungeonDraft
         List<Vector2Int> route;
         List<Combo> combos = new List<Combo>();
         Vector2Int? hoverCell;
+        // combo hints for the selected card: empty spots and the combos placing it there would make
+        readonly Dictionary<Vector2Int, List<ComboKind>> hints = new Dictionary<Vector2Int, List<ComboKind>>();
+        string hintKey = "";
+
+        // guided first floor
+        static readonly string[] TutCard = { "goblin_den", "goblin_den", "spike_hall", "campfire" };
+        static readonly Vector2Int[] TutCell = { new Vector2Int(1, 1), new Vector2Int(1, 2), new Vector2Int(2, 2), new Vector2Int(1, 3) };
+        static readonly string[] TutText =
+        {
+            "Monster rooms give XP and gold. Tap the Goblin Den, then the glowing spot above the entrance.",
+            "Two of the same monster side by side make a NEST: one bigger fight, +50% loot. Put the other Goblin Den above it.",
+            "A Spike Hall hurts the monsters next to it. Place it beside the goblins.",
+            "The Campfire heals the hero. Put it at the top: the path now reaches the exit and gold arrows show the hero's route.",
+            "Add the rest anywhere (the Rogue loves treasure), then press GO.",
+        };
+        bool Tut => run != null && run.tutorial && run.floor == 1 && scr == Scr.Build;
+        bool TutGuided => Tut && run.tutStep < TutCard.Length;
 
         // walk playback
         List<Ev> evs;
@@ -136,6 +153,7 @@ namespace DungeonDraft
         {
             RunState.Clear();
             run = RunState.New(h, meta);
+            run.tutorial = !meta.tutorialDone && h.id == "rogue";
             meta.runs++;
             meta.Save();
             BeginFloor(true);
@@ -158,6 +176,12 @@ namespace DungeonDraft
             board = new Board { boss = run.BossId };
             if (redraw) run.DrawHand(meta);
             else RestorePlacements();
+            if (redraw && run.tutorial && run.floor == 1)
+            {
+                run.hand.Clear();
+                run.hand.AddRange(new[] { "goblin_den", "goblin_den", "spike_hall", "campfire", "vault", "coin_cache" });
+                run.tutStep = 0;
+            }
             run.phase = "build";
             run.Save();
             sel = -1;
@@ -202,7 +226,7 @@ namespace DungeonDraft
             dio.SetCombos(combos);
             route = board.ReachesExit() ? board.PlanRoute(run, run.Rng(9)) : null;
             dio.SetRoute(route);
-            dio.SetSlots(board);
+            hintKey = "";
         }
 
         bool CursesLeft()
@@ -216,6 +240,11 @@ namespace DungeonDraft
         void PlaceCard(int handIdx, Vector2Int cell)
         {
             if (handIdx < 0 || handIdx >= run.hand.Count) return;
+            if (TutGuided)
+            {
+                if (run.hand[handIdx] != TutCard[run.tutStep] || cell != TutCell[run.tutStep]) { Toast("Follow the guide, or tap Skip guide"); sel = -1; return; }
+                run.tutStep++;
+            }
             if (!board.CanPlace(cell))
             {
                 Toast(Board.Inside(cell) && !board.Node(cell) ? "Rooms must touch the entrance or another room" : "That spot is taken");
@@ -235,6 +264,7 @@ namespace DungeonDraft
         void TakeBack(Vector2Int cell)
         {
             if (!board.Placed(cell)) return;
+            if (TutGuided) { Toast("Follow the guide, or tap Skip guide"); return; }
             if (!board.CanRemove(cell)) { Toast("Other rooms are linked through this one"); return; }
             string id = board.Remove(cell);
             run.hand.Add(id);
@@ -258,6 +288,8 @@ namespace DungeonDraft
         {
             if (!CanGo) return;
             sfx.Play("door");
+            if (run.tutorial) { run.tutorial = false; meta.tutorialDone = true; meta.Save(); }
+            DiscoverCombos();
             run.hand.Clear();
             run.placed.Clear();
             shownLevel = run.level;
@@ -275,6 +307,61 @@ namespace DungeonDraft
             dio.SetSlots(null);
             dio.SetPulse(null, Color.clear);
             scr = Scr.Walk;
+        }
+
+        /// <summary>Combos on the hero's route that the player hasn't found before go into the combo book (+10 souls each).</summary>
+        void DiscoverCombos()
+        {
+            var found = new List<string>();
+            foreach (var c in combos)
+            {
+                string k = c.kind.ToString();
+                if (meta.discovered.Contains(k) || found.Contains(k)) continue;
+                if (route == null || (!route.Contains(c.a) && !route.Contains(c.b))) continue;
+                found.Add(k);
+            }
+            if (found.Count == 0) return;
+            meta.discovered.AddRange(found);
+            run.souls += 10 * found.Count;
+            meta.Save();
+            var names = new List<string>();
+            foreach (var k in found) names.Add(Combo.Title((ComboKind)System.Enum.Parse(typeof(ComboKind), k)));
+            Banner("New combo!", string.Join(", ", names) + "  ·  +" + 10 * found.Count + " souls");
+            sfx.Play("level", 0.7f);
+        }
+
+        void SkipTutorial()
+        {
+            run.tutorial = false;
+            meta.tutorialDone = true;
+            meta.Save();
+            run.Save();
+        }
+
+        /// <summary>Recomputes which empty spots would make a new combo with the selected card.</summary>
+        void RefreshHints()
+        {
+            string id = sel >= 0 && sel < run.hand.Count ? run.hand[sel] : null;
+            string key = id + "|" + board.Count + "|" + string.Join(",", run.placed);
+            if (key == hintKey) return;
+            hintKey = key;
+            hints.Clear();
+            if (id != null)
+                for (int x = 0; x < GameInfo.GridW; x++)
+                    for (int y = 0; y < GameInfo.GridH; y++)
+                    {
+                        var p = new Vector2Int(x, y);
+                        if (!board.CanPlace(p)) continue;
+                        var b = board.Clone();
+                        b.Place(p, id);
+                        foreach (var c in b.Combos())
+                            if (c.a == p || c.b == p)
+                            {
+                                if (!hints.TryGetValue(p, out var l)) { l = new List<ComboKind>(); hints[p] = l; }
+                                if (!l.Contains(c.kind)) l.Add(c.kind);
+                            }
+                    }
+            dio.SetSlots(board, true, hints, TutGuided ? TutCell[run.tutStep] : (Vector2Int?)null);
         }
 
         // ---------------------------------------------------------------- update / input
@@ -295,7 +382,7 @@ namespace DungeonDraft
 
             if (Input.GetKeyDown(KeyCode.Escape)) Back();
 
-            if (scr == Scr.Build) BuildInput();
+            if (scr == Scr.Build) { RefreshHints(); BuildInput(); }
             if (scr == Scr.Walk) Playback();
 
             if (dio.ArtLost()) dio.RebuildArt();
@@ -311,7 +398,7 @@ namespace DungeonDraft
             switch (scr)
             {
                 case Scr.Title: Application.Quit(); break;
-                case Scr.Heroes: case Scr.Unlocks: scr = Scr.Title; break;
+                case Scr.Heroes: case Scr.Unlocks: case Scr.Book: scr = Scr.Title; break;
                 case Scr.Build: if (sel >= 0) sel = -1; else confirmQuit = true; break;
                 case Scr.Camp: case Scr.Reward: confirmQuit = true; break;
                 case Scr.End: ShowTitle(); break;

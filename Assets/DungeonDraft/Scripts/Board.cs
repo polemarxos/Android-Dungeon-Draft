@@ -9,6 +9,63 @@ namespace DungeonDraft
     {
         public Vector2Int a, b;
         public ComboKind kind;
+        public static string Short(ComboKind k)
+        {
+            switch (k)
+            {
+                case ComboKind.Scroll: return "Scroll";
+                case ComboKind.Bonfire: return "Bonfire";
+                case ComboKind.Spikes: return "Spiked";
+                case ComboKind.Gas: return "Gassed";
+                case ComboKind.Gems: return "Gem gold";
+                case ComboKind.Blessed: return "Blessed";
+                default: return "Nest";
+            }
+        }
+
+        public static string Title(ComboKind k)
+        {
+            switch (k)
+            {
+                case ComboKind.Scroll: return "Spell Scroll";
+                case ComboKind.Bonfire: return "Bonfire";
+                case ComboKind.Spikes: return "Spiked Monsters";
+                case ComboKind.Gas: return "Gassed Monsters";
+                case ComboKind.Gems: return "Gem Gold";
+                case ComboKind.Blessed: return "Blessed Gear";
+                default: return "Nest";
+            }
+        }
+
+        public static string Explain(ComboKind k)
+        {
+            switch (k)
+            {
+                case ComboKind.Scroll: return "Library next to an undead room: the hero finds a spell scroll there and opens the fight with 10 damage.";
+                case ComboKind.Bonfire: return "Campfire next to the exit on a boss floor: a full heal right before the boss.";
+                case ComboKind.Spikes: return "Spike Hall next to a monster room: the monsters there start the fight with 6 damage.";
+                case ComboKind.Gas: return "Gas Vent next to a monster room: the monsters there start at half HP.";
+                case ComboKind.Gems: return "Gem Vein next to monster rooms: +3 gold for each one.";
+                case ComboKind.Blessed: return "Shrine next to an Armory: the Armory's gear is one rarity better.";
+                default: return "Two of the same monster room side by side: one bigger fight with 50% more XP and gold.";
+            }
+        }
+
+        /// <summary>Two example cards that make this combo (for the combo book).</summary>
+        public static string[] Example(ComboKind k)
+        {
+            switch (k)
+            {
+                case ComboKind.Scroll: return new[] { "library", "skeleton_crypt" };
+                case ComboKind.Bonfire: return new[] { "campfire", "boss_warden" };
+                case ComboKind.Spikes: return new[] { "spike_hall", "goblin_den" };
+                case ComboKind.Gas: return new[] { "gas_vent", "orc_barracks" };
+                case ComboKind.Gems: return new[] { "gem_vein", "rat_nest" };
+                case ComboKind.Blessed: return new[] { "shrine", "armory" };
+                default: return new[] { "goblin_den", "goblin_den" };
+            }
+        }
+
         public string Label
         {
             get
@@ -38,6 +95,38 @@ namespace DungeonDraft
 
         public static bool Inside(Vector2Int p) => p.x >= 0 && p.y >= 0 && p.x < GameInfo.GridW && p.y < GameInfo.GridH;
         public static bool IsEnd(Vector2Int p) => p == GameInfo.Entrance || p == GameInfo.Exit;
+
+        public Board Clone()
+        {
+            var b = new Board { boss = boss };
+            System.Array.Copy(cells, b.cells, cells.Length);
+            b.order.AddRange(order);
+            return b;
+        }
+
+        /// <summary>The combos a card can take part in, for its info strip.</summary>
+        public static string ComboHelp(CardDef c)
+        {
+            if (c == null) return null;
+            var parts = new List<string>();
+            switch (c.id)
+            {
+                case "library": parts.Add("next to undead: spell scroll"); break;
+                case "spike_hall": parts.Add("next to monsters: they take 6 damage"); break;
+                case "gas_vent": parts.Add("next to monsters: they start at half HP"); break;
+                case "gem_vein": parts.Add("+3 gold per monster room next to it"); break;
+                case "shrine": parts.Add("next to an Armory: better gear"); break;
+                case "armory": parts.Add("next to a Shrine: better gear"); break;
+                case "campfire": parts.Add("next to the exit on a boss floor: full heal"); break;
+            }
+            if (c.type == CardType.Monster)
+            {
+                parts.Add("two side by side: Nest");
+                if (c.IsUndead) parts.Add("next to a Library: scroll");
+                parts.Add("weakened by Spike Hall or Gas Vent");
+            }
+            return parts.Count == 0 ? null : "Combos: " + string.Join(";  ", parts);
+        }
 
         public string At(Vector2Int p) => Inside(p) ? cells[p.x, p.y] : null;
         public CardDef Card(Vector2Int p) { var id = At(p); return id != null && Db.Cards.TryGetValue(id, out var c) ? c : null; }
