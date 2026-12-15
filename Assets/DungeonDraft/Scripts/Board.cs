@@ -66,7 +66,7 @@ namespace DungeonDraft
             if (!Placed(p)) return false;
             string keep = cells[p.x, p.y];
             cells[p.x, p.y] = null;
-            bool ok = AllLinked();
+            bool ok = AllLinked(p);
             cells[p.x, p.y] = keep;
             return ok;
         }
@@ -79,7 +79,8 @@ namespace DungeonDraft
             return id;
         }
 
-        bool AllLinked()
+        /// <summary>Every placed room (except 'skip', the one being taken away) links back to the entrance.</summary>
+        bool AllLinked(Vector2Int? skip = null)
         {
             var seen = new HashSet<Vector2Int> { GameInfo.Entrance };
             var q = new Queue<Vector2Int>();
@@ -93,7 +94,7 @@ namespace DungeonDraft
                     if (Placed(n) && seen.Add(n)) q.Enqueue(n);
                 }
             }
-            foreach (var p in order) if (!seen.Contains(p)) return false;
+            foreach (var p in order) if (p != skip && !seen.Contains(p)) return false;
             return true;
         }
 

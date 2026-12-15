@@ -265,7 +265,9 @@ namespace DungeonDraft
                     if (!board.ReachesExit())
                     {
                         // the random layout missed the exit: take rooms back and build a straight path
-                        while (board.Count > 0) Undo();
+                        int ug = 0;
+                        while (board.Count > 0 && ug++ < 30) Undo();
+                        if (board.Count > 0) Fail("undo could not clear the floor (" + board.Count + " rooms left)");
                         foreach (var p in new[] { new Vector2Int(1, 1), new Vector2Int(1, 2), new Vector2Int(1, 3) })
                             if (run.hand.Count > 0 && board.CanPlace(p)) PlaceCard(0, p);
                     }
@@ -290,6 +292,7 @@ namespace DungeonDraft
                     floors++;
                     if (scr == Scr.End) { if (endWon) wins++; soakLog.Add("soak run " + (k + 1) + " " + run.H.name + ": " + (endWon ? "won" : "died on floor " + endFloor + " to " + endKiller)); break; }
                     Check("after floor " + run.floor);
+                    Debug.Log("[DungeonDraft] soak run " + (k + 1) + " cleared floor " + run.floor);
 
                     // ---- reward ----
                     if (scr == Scr.Reward && rewardStep == 0) RewardPicked(rnd.NextDouble() < 0.2 || run.offer.Count == 0 ? null : run.offer[rnd.Next(run.offer.Count)]);
