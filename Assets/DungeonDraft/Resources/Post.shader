@@ -12,6 +12,12 @@ Shader "Hidden/DungeonDraft/Post"
     half4 _Tint;
     float _Focus, _FocusRange, _FocusFall, _DofAmt;
 
+    // drop NaN/Inf pixels (from extreme HDR highlights) so they can't smear into black blocks in the blurs
+    half3 Safe (half3 c)
+    {
+        c = (c == c) ? c : half3(0, 0, 0);
+        return clamp(c, 0.0, 32.0);
+    }
     half3 Tap4 (float2 uv, float k)
     {
         float2 o = _MainTex_TexelSize.xy * k;
@@ -19,7 +25,7 @@ Shader "Hidden/DungeonDraft/Post"
         c += tex2D(_MainTex, uv + float2(o.x, -o.y)).rgb;
         c += tex2D(_MainTex, uv + float2(-o.x, o.y)).rgb;
         c += tex2D(_MainTex, uv + float2(o.x, o.y)).rgb;
-        return c * 0.25;
+        return Safe(c * 0.25);
     }
     half4 fragPre (v2f_img i) : SV_Target
     {
@@ -33,8 +39,8 @@ Shader "Hidden/DungeonDraft/Post"
     // depth of field: blend toward a blurred copy by distance from the focus plane
     half4 fragDof (v2f_img i) : SV_Target
     {
-        half3 sharp = tex2D(_MainTex, i.uv).rgb;
-        half3 blur = tex2D(_Blur, i.uv).rgb;
+        half3 sharp = Safe(tex2D(_MainTex, i.uv).rgb);
+        half3 blur = Safe(tex2D(_Blur, i.uv).rgb);
         float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, i.uv));
         half coc = saturate((abs(d - _Focus) - _FocusRange) / _FocusFall) * _DofAmt;
         return half4(lerp(sharp, blur, coc), 1);
@@ -47,8 +53,8 @@ Shader "Hidden/DungeonDraft/Post"
     }
     half4 fragComp (v2f_img i) : SV_Target
     {
-        half3 c = tex2D(_MainTex, i.uv).rgb;
-        c += tex2D(_Bloom, i.uv).rgb * _BloomAmt;
+        half3 c = Safe(tex2D(_MainTex, i.uv).rgb);
+        c += Safe(tex2D(_Bloom, i.uv).rgb) * _BloomAmt;
         c = ACES(c * _Exposure);
         c *= _Tint.rgb;
         half l = dot(c, half3(0.2126, 0.7152, 0.0722));
