@@ -82,4 +82,4 @@ jobs:
           git add hub/screens
           if git diff --cached --quiet; then echo "screenshots unchanged"; exit 0; fi
           git commit -m "Store screenshots [skip ci]"
-          for i in 1 2 3 4 5; do git pull --rebase -q origin main && git push -q origin HEAD:main && break; sleep 5; done
+          for i in 1 2 3 4 5; do git pull --rebase --autostash -q origin main && git push -q origin HEAD:main && break; sleep 5; done
