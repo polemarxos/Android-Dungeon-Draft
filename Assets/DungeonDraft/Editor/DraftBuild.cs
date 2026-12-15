@@ -160,8 +160,8 @@ namespace DungeonDraft.EditorTools
             Configure();
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
-            PlayerSettings.defaultScreenWidth = 540;
-            PlayerSettings.defaultScreenHeight = 1170;
+            PlayerSettings.defaultScreenWidth = 720;
+            PlayerSettings.defaultScreenHeight = 1560;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
             string path = Arg("-customBuildPath") ?? "Builds/Linux/DungeonDraft";

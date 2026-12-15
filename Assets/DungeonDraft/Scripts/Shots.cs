@@ -138,6 +138,7 @@ namespace DungeonDraft
                 yield return Shot("end", 1.0f);
             }
 
+            yield return StoreShots();
             yield return ExtraShots();
             yield return Soak(6);
 
@@ -338,6 +339,89 @@ namespace DungeonDraft
             foreach (var id in run.pack) if (!Db.Gear.ContainsKey(id)) Fail(where + ": unknown gear " + id);
             for (int i = 0; i < 3; i++) { var g = run.Eq((Slot)i); if (g != null && (int)g.slot != i) Fail(where + ": " + g.id + " in wrong slot"); }
             if (run.xp < 0 || run.xp >= run.XpNeed) Fail(where + ": xp " + run.xp + "/" + run.XpNeed);
+        }
+
+        /// <summary>Clean shots for the Agora store page: no banners, toasts or popups. Saved as store_1..store_5.</summary>
+        IEnumerator StoreShot(int n, float wait = 0.6f)
+        {
+            yield return new WaitForSeconds(wait);
+            bannerT = 0f; toastT = 0f;
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            var tex = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            tex.Apply();
+            File.WriteAllBytes(Path.Combine(shotDir, "store_" + n + ".png"), tex.EncodeToPNG());
+            Destroy(tex);
+        }
+
+        IEnumerator WaitForFight(float maxSeconds)
+        {
+            float t = 0f;
+            while (scr == Scr.Walk && !inFight && t < maxSeconds) { t += Time.deltaTime; yield return null; }
+        }
+
+        IEnumerator StoreShots()
+        {
+            meta = new Meta { seenHelp = true, souls = 120, runs = 4, bestFloor = 7 };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+
+            // 1: a floor being built, with combos and the hero's route
+            run = RunState.New(Db.Heroes[0], meta, 2024);
+            run.floor = 3;
+            run.gold = 34;
+            BeginFloor(true);
+            run.hand.Clear();
+            run.hand.AddRange(new[] { "goblin_den", "goblin_den", "vault", "library", "skeleton_crypt", "spike_hall", "campfire", "gem_vein", "orc_barracks" });
+            Place("campfire", 1, 1); Place("goblin_den", 1, 2); Place("goblin_den", 0, 2); Place("skeleton_crypt", 1, 3);
+            Place("library", 0, 3); Place("spike_hall", 2, 2); Place("vault", 2, 3);
+            sel = run.hand.IndexOf("orc_barracks");
+            yield return StoreShot(1, 1.2f);
+            sel = -1;
+
+            // 2: a fight on that floor
+            Go();
+            yield return WaitForFight(40f);
+            yield return StoreShot(2, 0.9f);
+            float t = 0f;
+            while (scr == Scr.Walk && t < 60f) { t += Time.deltaTime; yield return null; }
+
+            // 3: the Lich King
+            run = RunState.New(Db.Heroes[1], meta, 31);
+            run.floor = 10;
+            run.baseMaxHp = 90; run.hp = 78; run.baseAtk = 9; run.baseDef = 3; run.level = 7; run.gold = 140;
+            run.gear[0] = "holy_mace"; run.gear[1] = "warden_crown"; run.gear[2] = "bloodstone";
+            BeginFloor(true);
+            run.hand.Clear();
+            run.hand.AddRange(new[] { "campfire", "shrine", "wraith_gate", "fountain" });
+            Place("shrine", 1, 1); Place("wraith_gate", 1, 2); Place("campfire", 1, 3); Place("fountain", 0, 3);
+            Go();
+            // wait for the boss fight at the exit
+            t = 0f;
+            while (scr == Scr.Walk && !(inFight && heroCell == GameInfo.Exit) && t < 90f) { t += Time.deltaTime; yield return null; }
+            yield return StoreShot(3, 1.6f);
+            t = 0f;
+            while (scr == Scr.Walk && t < 90f) { t += Time.deltaTime; yield return null; }
+
+            // 4: card reward after a floor
+            run = RunState.New(Db.Heroes[0], meta, 555);
+            run.floor = 4;
+            run.baseMaxHp = 40; run.hp = 40; run.baseAtk = 7; run.baseDef = 2; run.level = 3;
+            BeginFloor(true);
+            AutoBuild();
+            Go();
+            t = 0f;
+            while (scr == Scr.Walk && t < 60f) { t += Time.deltaTime; yield return null; }
+            if (scr == Scr.Reward) yield return StoreShot(4, 1.0f);
+
+            // 5: camp with gear and the trader
+            if (scr == Scr.Reward && rewardStep == 0 && run.offer.Count > 0) RewardPicked(run.offer[0]);
+            while (scr == Scr.Reward && run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]);
+            run.gear[0] = "greataxe"; run.gear[1] = "chainmail"; run.gear[2] = "lantern";
+            run.pack.Clear();
+            run.pack.AddRange(new[] { "vampire_fang", "silk_cloak", "feather_boots" });
+            run.gold = 85; run.hp = Mathf.Max(1, run.MaxHp - 9);
+            if (scr == Scr.Camp) yield return StoreShot(5, 1.0f);
         }
     }
 }
