@@ -1,0 +1,102 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['hub/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Dungeon Draft for Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space (Unity Android image is large)
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: false
+          swap-storage: true
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        run: echo "name=$(tr -d ' \r\n' < version.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Android-
+
+      - name: Build APK
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildName: DungeonDraft
+          buildMethod: DungeonDraft.EditorTools.DraftBuild.BuildAndroid
+          androidExportType: androidPackage
+          androidVersionCode: ${{ github.run_number }}
+          customParameters: -versionName ${{ steps.ver.outputs.name }}
+          # one permanent signing key, so every update installs over the previous version.
+          # Until the two keystore secrets are added, the build falls back to a debug key.
+          androidKeystoreName: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && 'dungeondraft.keystore' || '' }}
+          androidKeystoreBase64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && 'dungeondraft' || '' }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          versioning: None
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DungeonDraft-apk-${{ github.run_number }}
+          path: build/Android
+          if-no-files-found: error
+
+      # Publishes the APK as a GitHub Release and updates hub/feed.json.
+      # The Games Hub reads that feed, so every new build appears there automatically.
+      - name: Publish release + Games Hub feed
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.ver.outputs.name }}
+          CODE: ${{ github.run_number }}
+        run: |
+          set -e
+          APK=$(find build/Android -name '*.apk' | head -1)
+          cp "$APK" DungeonDraft.apk
+          NOTES=$(python3 -c "import json;c=json.load(open('changelog.json'));print(' '.join(c[0]['changes']) if c and c[0]['version']=='$VER' else '')")
+          TAG="v$VER-build$CODE"
+          gh release create "$TAG" DungeonDraft.apk --title "Dungeon Draft $VER (build $CODE)" --notes "${NOTES:-Build $CODE}" --latest
+          python3 - <<'PY'
+          import json, os
+          feed = {
+              "versionCode": int(os.environ["CODE"]),
+              "versionName": os.environ["VER"],
+              "apk": "https://github.com/polemarxos/Android-Dungeon-Draft/releases/download/v%s-build%s/DungeonDraft.apk" % (os.environ["VER"], os.environ["CODE"]),
+          }
+          open("feed.json", "w").write(json.dumps(feed) + "\n")
+          PY
+          SHA=$(gh api "repos/${{ github.repository }}/contents/hub/feed.json?ref=main" --jq .sha 2>/dev/null || true)
+          ARGS=(-f message="Games Hub feed $VER (build $CODE) [skip ci]" -f content="$(base64 -w0 feed.json)" -f branch=main)
+          if [ -n "$SHA" ]; then ARGS+=(-f sha="$SHA"); fi
+          gh api -X PUT "repos/${{ github.repository }}/contents/hub/feed.json" "${ARGS[@]}" --jq .commit.sha
