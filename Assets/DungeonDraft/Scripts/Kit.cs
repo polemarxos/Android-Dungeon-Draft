@@ -335,7 +335,7 @@ namespace DungeonDraft
                 case "tiles_marble": return new Color(1.45f, 1.42f, 1.5f);
                 case "tiles_moss": return new Color(0.82f, 1.05f, 0.72f);
                 case "tiles_sand": return new Color(1.35f, 1.08f, 0.78f);
-                case "tiles_obsidian": return new Color(0.42f, 0.36f, 0.55f);
+                case "tiles_obsidian": return new Color(0.78f, 0.66f, 1.0f);
                 case "tiles_bone": return new Color(1.45f, 1.36f, 1.15f);
                 default: return Color.white;
             }

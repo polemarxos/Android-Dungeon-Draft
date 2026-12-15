@@ -162,7 +162,7 @@ namespace DungeonDraft
                     rm.Add("bottle_A_green", new Vector3(0.3f, 0, 0.3f), 0, Vector3.one * 0.6f);
                     rm.Add("bottle_B_green", new Vector3(0.36f, 0, 0.22f), 40f, Vector3.one * 0.6f);
                     rm.Add("barrel_small", new Vector3(-0.32f, 0, 0.3f), 0, Vector3.one * 0.7f);
-                    for (int i = 0; i < 3; i++) mb.Disc(new Vector3(R(-0.35f, 0.35f), 0.015f + i * 0.001f, R(-0.35f, 0.1f)), R(0.06f, 0.12f), 9, Pal.Glow("4FA02E", 0.15f));
+                    for (int i = 0; i < 3; i++) mb.Disc(new Vector3(R(-0.35f, 0.35f), 0.015f + i * 0.001f, R(-0.35f, 0.1f)), R(0.06f, 0.12f), 9, Pal.H("2C4A1E"));
                     rm.Fx(new Vector3(0, 0.05f, 0), "toxic");
                     break;
                 case "ghoul_pit":
@@ -262,7 +262,7 @@ namespace DungeonDraft
                     Art.Bridge(mb, rnd);
                     break;
                 case "gas_vent":
-                    mb.Disc(new Vector3(0, 0.02f, 0), 0.26f, 12, Pal.Glow("4FA02E", 0.18f));
+                    mb.Disc(new Vector3(0, 0.02f, 0), 0.24f, 12, Pal.H("33501F"));
                     rm.Add("barrel_small", new Vector3(0.33f, 0, 0.3f), 0, Vector3.one * 0.7f);
                     rm.Light(new Vector3(0, 0.25f, 0), Pal.H("7CFF4A"), 1.2f, 0.8f, false);
                     rm.Fx(new Vector3(0, 0.03f, 0), "gas");
