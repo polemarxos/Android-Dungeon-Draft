@@ -141,15 +141,22 @@ namespace DungeonDraft
             yield return ExtraShots();
             yield return Soak(6);
 
-            var report = new List<string> { "screens: " + shotN, "errors: " + shotLog.Count };
-            report.AddRange(soakLog);
-            report.AddRange(shotLog);
-            File.WriteAllLines(Path.Combine(shotDir, "log.txt"), report);
+            WriteReport();
             RunState.Clear();
             Application.Quit();
         }
 
         readonly List<string> soakLog = new List<string>();
+        bool soakFast;
+
+        /// <summary>Written after every soak run too, so results survive if the job runs out of time.</summary>
+        void WriteReport()
+        {
+            var report = new List<string> { "screens: " + shotN, "errors: " + shotLog.Count };
+            report.AddRange(soakLog);
+            report.AddRange(shotLog);
+            File.WriteAllLines(Path.Combine(shotDir, "log.txt"), report);
+        }
 
         void Fail(string what) { shotLog.Add("CHECK FAILED: " + what); }
 
@@ -220,6 +227,9 @@ namespace DungeonDraft
             meta = new Meta { seenHelp = true, souls = 500 };
             foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
             Time.timeScale = 4f;
+            // nothing needs drawing while it plays: the cloud machine renders in software and would take far too long
+            soakFast = true;
+            dio.cam.enabled = false;
             var rnd = new System.Random(12345);
             int wins = 0, floors = 0;
             for (int k = 0; k < runs; k++)
@@ -306,9 +316,11 @@ namespace DungeonDraft
                     Descend();
                     yield return null;
                 }
-                if (k == 0) yield return Shot("soak_end_run1", 0.3f);
+                WriteReport();
             }
             Time.timeScale = 1f;
+            soakFast = false;
+            dio.cam.enabled = true;
             soakLog.Insert(0, "soak: " + runs + " runs, " + floors + " floors played, " + wins + " wins");
         }
 

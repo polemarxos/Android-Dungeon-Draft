@@ -21,15 +21,15 @@ namespace DungeonDraft
         {
             var rnd = new System.Random(seed);
             mb.Mat(0.15f, 0f, 1f);
-            // base slab
-            mb.Slab(new Vector3(0, -0.02f, 0), new Vector3(0.96f, 0.2f, 0.96f), Color.Lerp(Stone, tint, 0.12f), StoneDark);
+            // base slab: its top sits just below 0 so the flagstones and every prop at floor level show above it
+            mb.Slab(new Vector3(0, -0.11f, 0), new Vector3(0.96f, 0.2f, 0.96f), Color.Lerp(Stone, tint, 0.12f), StoneDark);
             // flagstones
             for (int x = 0; x < 3; x++)
                 for (int z = 0; z < 3; z++)
                 {
                     float k = 0.85f + (float)rnd.NextDouble() * 0.25f;
                     var c = Pal.Mul(Color.Lerp(StoneLight, tint, 0.15f), k);
-                    mb.Slab(new Vector3(-0.3f + x * 0.3f, -0.005f + (float)rnd.NextDouble() * 0.01f, -0.3f + z * 0.3f), new Vector3(0.27f, 0.03f, 0.27f), c, StoneDark);
+                    mb.Slab(new Vector3(-0.3f + x * 0.3f, -0.007f + (float)rnd.NextDouble() * 0.004f, -0.3f + z * 0.3f), new Vector3(0.27f, 0.022f, 0.27f), c, StoneDark);
                 }
             // walls
             Vector3[] dir = { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };

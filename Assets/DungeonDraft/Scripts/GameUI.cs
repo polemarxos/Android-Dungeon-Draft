@@ -260,6 +260,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- OnGUI
         void OnGUI()
         {
+            if (soakFast) return;
             Layout();
             GUI.depth = 0;
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), tVignette, ScaleMode.StretchToFill, true);
@@ -848,7 +849,8 @@ namespace DungeonDraft
             Txt(new Rect(X0, y, CW, 8f * U), "CHOOSE YOUR HERO", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 10f * U;
             float avail = Screen.height - Bot - 14f * U - y;
-            float h = Mathf.Min(40f * U, avail / Db.Heroes.Count - 2f * U);
+            float h = Mathf.Min(27f * U, avail / Db.Heroes.Count - 2f * U);
+            y += Mathf.Max(0f, (avail - (h + 2f * U) * Db.Heroes.Count) * 0.35f);
             foreach (var hd in Db.Heroes)
             {
                 bool ok = meta.HeroAvailable(hd);
