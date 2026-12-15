@@ -7,7 +7,7 @@ An Android roguelike deckbuilder in Unity 6. You don't control the hero: each fl
 Full design: [DESIGN.md](DESIGN.md).
 
 ## Status
-0.0.1: project and build pipeline only (title screen). The game itself comes next.
+0.1.0 (beta): the full first version: Greedy Rogue (plus 2 unlockable heroes), the Crypt, 10 floors, 2 bosses, 26 room cards, 15 gear items, camp, perks and Soul unlocks.
 
 ## Build the APK on GitHub (no Unity install needed)
 1. Repository secrets (Settings → Secrets and variables → Actions):

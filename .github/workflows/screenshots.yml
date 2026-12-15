@@ -1,0 +1,59 @@
+name: Screenshot tour
+
+# Builds a small Linux version and lets the game play itself through every screen
+# (title, build, walk, fights, reward, camp, boss, end), saving screenshots and any errors.
+on:
+  push:
+    branches: [main]
+    paths: ['Assets/**']
+  workflow_dispatch:
+
+concurrency:
+  group: screenshots
+  cancel-in-progress: true
+
+jobs:
+  tour:
+    name: Screenshot tour
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Linux-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Linux-
+
+      - name: Build Linux player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          buildName: DungeonDraft
+          buildMethod: DungeonDraft.EditorTools.DraftBuild.BuildLinux
+          versioning: None
+
+      - name: Run the tour
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa > /dev/null
+          sudo chmod -R a+rwx build
+          EXE=$(find build/StandaloneLinux64 -maxdepth 1 -type f -name 'DungeonDraft*' ! -name '*.so' | head -1)
+          echo "player: $EXE"
+          mkdir -p shots
+          timeout 420 xvfb-run -a -s "-screen 0 540x1170x24" "$EXE" -screen-width 540 -screen-height 1170 -screen-fullscreen 0 -force-glcore -logFile "$PWD/shots/player.log" -ddshots "$PWD/shots" || echo "player exit code $?"
+          ls -la shots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: shots

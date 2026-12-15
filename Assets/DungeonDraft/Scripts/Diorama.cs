@@ -1,0 +1,727 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace DungeonDraft
+{
+    /// <summary>A figure in the dungeon (hero or monster) with simple code animation: walk hops, lunges, hit flashes, death.</summary>
+    public class Actor : MonoBehaviour
+    {
+        public static float Speed = 1f;
+        MeshRenderer mr;
+        MaterialPropertyBlock mpb;
+        public Vector3 home;
+        Vector3 from, to;
+        float moveT = 1f, moveDur = 0.3f;
+        float lungeT = 1f; Vector3 lungeDir;
+        float hitT = 1f; Color hitCol;
+        float dieT = -1f;
+        float spawnT = 0f;
+        float yaw, yawTarget;
+        float bob;
+        public bool floating;
+        public float baseScale = 1f;
+        public bool Dead => dieT >= 0f;
+
+        public static Actor Make(Mesh mesh, Material mat, Vector3 pos, float yaw, Transform parent, float scale = 1f)
+        {
+            var go = new GameObject("actor");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = ShadowCastingMode.On;
+            var a = go.AddComponent<Actor>();
+            a.mr = r;
+            a.mpb = new MaterialPropertyBlock();
+            a.home = a.from = a.to = pos;
+            a.yaw = a.yawTarget = yaw;
+            a.baseScale = scale;
+            a.bob = Random.value * 6f;
+            go.transform.localPosition = pos;
+            go.transform.localScale = Vector3.one * scale;
+            return a;
+        }
+
+        public void MoveTo(Vector3 p, float dur)
+        {
+            from = transform.localPosition;
+            from.y = home.y;
+            to = p;
+            home = p;
+            moveT = 0f;
+            moveDur = Mathf.Max(0.05f, dur);
+            Vector3 d = p - from;
+            if (d.sqrMagnitude > 0.0001f) yawTarget = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+        }
+
+        public void Place(Vector3 p) { home = from = to = p; moveT = 1f; transform.localPosition = p; }
+        public void Face(Vector3 dir) { if (dir.sqrMagnitude > 0.0001f) yawTarget = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg; }
+        public void Lunge(Vector3 dir) { lungeDir = dir.normalized; lungeT = 0f; Face(dir); }
+        public void Hit(Color c) { hitT = 0f; hitCol = c; }
+        public void Die() { if (dieT < 0f) dieT = 0f; }
+        public void Spawn() { spawnT = 0.0001f; transform.localScale = Vector3.zero; }
+
+        void Update()
+        {
+            float dt = Time.deltaTime * Speed;
+            bob += dt * 4f;
+            Vector3 p = home;
+            if (moveT < 1f)
+            {
+                moveT = Mathf.Min(1f, moveT + dt / moveDur);
+                float e = moveT * moveT * (3f - 2f * moveT);
+                p = Vector3.Lerp(from, to, e);
+                p.y += Mathf.Abs(Mathf.Sin(moveT * Mathf.PI * 2f)) * 0.04f;
+            }
+            if (lungeT < 1f)
+            {
+                lungeT = Mathf.Min(1f, lungeT + dt / 0.28f);
+                p += lungeDir * Mathf.Sin(lungeT * Mathf.PI) * 0.14f;
+            }
+            if (floating) p.y += 0.05f + Mathf.Sin(bob * 0.7f) * 0.025f;
+            float sc = baseScale * (1f + Mathf.Sin(bob) * 0.015f);
+            if (spawnT > 0f && spawnT < 1f)
+            {
+                spawnT = Mathf.Min(1f, spawnT + dt / 0.4f);
+                sc *= Mathf.SmoothStep(0f, 1f, spawnT);
+            }
+            if (hitT < 1f)
+            {
+                hitT = Mathf.Min(1f, hitT + dt / 0.25f);
+                p += new Vector3(Mathf.Sin(hitT * 60f), 0, Mathf.Cos(hitT * 47f)) * 0.012f * (1f - hitT);
+            }
+            if (dieT >= 0f)
+            {
+                dieT = Mathf.Min(1f, dieT + dt / 0.6f);
+                p.y -= dieT * dieT * 0.25f;
+                sc *= 1f - dieT * 0.9f;
+                if (dieT >= 1f) { gameObject.SetActive(false); return; }
+            }
+            yaw = Mathf.MoveTowardsAngle(yaw, yawTarget, dt * 720f);
+            transform.localPosition = p;
+            transform.localRotation = Quaternion.Euler(dieT >= 0f ? dieT * 70f : 0f, yaw, 0f);
+            transform.localScale = Vector3.one * sc;
+
+            mpb.SetColor("_Flash", hitT < 1f ? new Color(hitCol.r, hitCol.g, hitCol.b, (1f - hitT) * 1.6f) : Color.clear);
+            mr.SetPropertyBlock(mpb);
+        }
+    }
+
+    /// <summary>Builds and owns the 3D dungeon: tiles, props, actors, highlights, lights and the camera.</summary>
+    public class Diorama : MonoBehaviour
+    {
+        public Camera cam;
+        public Material lit, glow;
+        Light moon;
+        Transform boardRoot, envRoot, fxRoot;
+        readonly Dictionary<Vector2Int, GameObject> tiles = new Dictionary<Vector2Int, GameObject>();
+        readonly Dictionary<Vector2Int, List<Actor>> monsters = new Dictionary<Vector2Int, List<Actor>>();
+        readonly Dictionary<Vector2Int, string> tileKey = new Dictionary<Vector2Int, string>();
+        public Actor hero;
+        Light heroLight;
+        MeshRenderer slotsR, routeR, combosR, pulseR;
+        MeshFilter slotsF, routeF, combosF, pulseF;
+        public readonly Dictionary<string, RenderTexture> cardArt = new Dictionary<string, RenderTexture>();
+        readonly Dictionary<string, Mesh> monsterMeshes = new Dictionary<string, Mesh>();
+        float fitW, fitH, fitTop, fitBottom;
+        public float shake;
+        Vector3 camBase;
+
+        public static Vector3 Cell(Vector2Int p) => new Vector3(p.x - 1, 0f, p.y);
+
+        public void Init()
+        {
+            var litShader = Shader.Find("DungeonDraft/Lit") ?? Resources.Load<Shader>("Lit");
+            var glowShader = Shader.Find("DungeonDraft/Glow") ?? Resources.Load<Shader>("Glow");
+            lit = new Material(litShader) { enableInstancing = false };
+            glow = new Material(glowShader);
+
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.Medium;
+            QualitySettings.shadowDistance = 14f;
+            QualitySettings.shadowCascades = 1;
+            QualitySettings.pixelLightCount = 6;
+            QualitySettings.antiAliasing = 4;
+
+            cam = Camera.main;
+            if (cam == null) { var cg = new GameObject("Main Camera") { tag = "MainCamera" }; cam = cg.AddComponent<Camera>(); cg.AddComponent<AudioListener>(); }
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Pal.H("0B0910");
+            cam.fieldOfView = 32f;
+            cam.nearClipPlane = 0.2f;
+            cam.farClipPlane = 40f;
+            cam.cullingMask = ~(1 << 30);
+            cam.allowHDR = false;
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Pal.H("2A2440");
+            RenderSettings.ambientEquatorColor = Pal.H("1C1826");
+            RenderSettings.ambientGroundColor = Pal.H("0C0A10");
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = Pal.H("0B0910");
+            RenderSettings.fogStartDistance = 7f;
+            RenderSettings.fogEndDistance = 16f;
+
+            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) Destroy(l.gameObject);
+            moon = new GameObject("Moon").AddComponent<Light>();
+            moon.type = LightType.Directional;
+            moon.color = Pal.H("9FA8E8");
+            moon.intensity = 0.55f;
+            moon.shadows = LightShadows.Soft;
+            moon.shadowStrength = 0.75f;
+            moon.transform.rotation = Quaternion.Euler(58f, -35f, 0f);
+            moon.cullingMask = ~(1 << 30);
+
+            envRoot = new GameObject("Env").transform;
+            boardRoot = new GameObject("Board").transform;
+            fxRoot = new GameObject("Fx").transform;
+            BuildEnvironment();
+
+            slotsR = FxObj("slots", out slotsF);
+            routeR = FxObj("route", out routeF);
+            combosR = FxObj("combos", out combosF);
+            pulseR = FxObj("pulse", out pulseF);
+        }
+
+        MeshRenderer FxObj(string name, out MeshFilter mf)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(fxRoot, false);
+            mf = go.AddComponent<MeshFilter>();
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = new Material(glow);
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return r;
+        }
+
+        void BuildEnvironment()
+        {
+            var mb = new MB();
+            var rnd = new System.Random(3);
+            // dark flagstone floor around the board
+            mb.Mat(0.1f, 0f, 1f);
+            for (int x = -7; x <= 7; x++)
+                for (int z = -6; z <= 12; z++)
+                {
+                    if (x >= -1 && x <= 1 && z >= 0 && z <= 4) continue;
+                    float k = 0.5f + (float)rnd.NextDouble() * 0.25f;
+                    mb.Slab(new Vector3(x, -0.13f - (float)rnd.NextDouble() * 0.03f, z), new Vector3(0.96f, 0.1f, 0.96f), Pal.Mul(Art.Stone, k), Art.StoneDark);
+                }
+            // pillars and rubble
+            foreach (var p in new[] { new Vector3(-2.4f, 0, 0.2f), new Vector3(2.4f, 0, 0.2f), new Vector3(-2.4f, 0, 2.6f), new Vector3(2.4f, 0, 2.6f), new Vector3(-2.4f, 0, 5f), new Vector3(2.4f, 0, 5f) })
+            {
+                mb.Cyl(p + Vector3.down * 0.15f, 0.22f, 2.6f, 10, Art.Stone);
+                mb.Slab(p + Vector3.up * 0.0f, new Vector3(0.55f, 0.18f, 0.55f), Art.StoneLight, Art.StoneDark);
+            }
+            for (int i = 0; i < 40; i++)
+            {
+                float x = ((float)rnd.NextDouble() - 0.5f) * 12f, z = -3f + (float)rnd.NextDouble() * 13f;
+                if (Mathf.Abs(x) < 1.7f && z > -0.7f && z < 4.7f) continue;
+                float s = 0.06f + (float)rnd.NextDouble() * 0.12f;
+                mb.Slab(new Vector3(x, -0.08f + s * 0.5f, z), new Vector3(s, s, s * 1.3f), Pal.Mul(Art.Stone, 0.7f), Art.StoneDark);
+            }
+            mb.Mat(0.1f);
+            // the board's own dark bed
+            mb.Slab(new Vector3(0, -0.12f, 2f), new Vector3(3.1f, 0.1f, 5.1f), Pal.H("15121A"), Art.StoneDark);
+            var go = new GameObject("floor");
+            go.transform.SetParent(envRoot, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mb.ToMesh("env");
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = lit;
+            r.shadowCastingMode = ShadowCastingMode.On;
+
+            // two braziers at the far end for warm light
+            foreach (float x in new[] { -2.1f, 2.1f })
+            {
+                var b = new MB();
+                b.Mat(0.4f, 0.7f);
+                b.Cyl(Vector3.zero, 0.12f, 0.5f, 8, Art.Iron, 0.18f);
+                b.Mat(0.1f);
+                b.Cone(Vector3.up * 0.5f, 0.15f, 0.3f, 7, Pal.Glow("FF8A2A", 0.9f));
+                var bg = new GameObject("brazier");
+                bg.transform.SetParent(envRoot, false);
+                bg.transform.localPosition = new Vector3(x, -0.08f, 4.2f);
+                bg.AddComponent<MeshFilter>().sharedMesh = b.ToMesh();
+                bg.AddComponent<MeshRenderer>().sharedMaterial = lit;
+                AddLight(bg.transform, new Vector3(0, 0.75f, 0), Pal.H("FF9A4A"), 3.2f, 1.1f, true);
+            }
+        }
+
+        public static Light AddLight(Transform parent, Vector3 local, Color c, float range, float intensity, bool flicker)
+        {
+            var go = new GameObject("light");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = local;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = c;
+            l.range = range;
+            l.intensity = intensity;
+            l.shadows = LightShadows.None;
+            l.cullingMask = ~(1 << 30);
+            if (flicker) go.AddComponent<Flicker>().baseIntensity = intensity;
+            return l;
+        }
+
+        // ---------------------------------------------------------------- camera
+        /// <summary>Frames the board between the given screen fractions (from the bottom).</summary>
+        public void Fit(float bottom, float top)
+        {
+            if (Mathf.Approximately(fitW, Screen.width) && Mathf.Approximately(fitH, Screen.height) && Mathf.Approximately(fitTop, top) && Mathf.Approximately(fitBottom, bottom)) return;
+            fitW = Screen.width; fitH = Screen.height; fitTop = top; fitBottom = bottom;
+            var rot = Quaternion.Euler(56f, 0f, 0f);
+            cam.transform.rotation = rot;
+            Vector3 target = new Vector3(0, 0, 2f);
+            float dist = 9f;
+            Vector3 shift = Vector3.zero;
+            var corners = new List<Vector3>();
+            foreach (float x in new[] { -1.55f, 1.55f })
+                foreach (float z in new[] { -0.55f, 4.55f })
+                    foreach (float y in new[] { 0f, 0.55f })
+                        corners.Add(new Vector3(x, y, z));
+            for (int it = 0; it < 40; it++)
+            {
+                cam.transform.position = target - rot * Vector3.forward * dist + shift;
+                float minx = 9, maxx = -9, miny = 9, maxy = -9;
+                foreach (var c in corners)
+                {
+                    var v = cam.WorldToViewportPoint(c);
+                    minx = Mathf.Min(minx, v.x); maxx = Mathf.Max(maxx, v.x);
+                    miny = Mathf.Min(miny, v.y); maxy = Mathf.Max(maxy, v.y);
+                }
+                float sx = (maxx - minx) / 0.94f, sy = (maxy - miny) / (top - bottom);
+                float s = Mathf.Max(sx, sy);
+                dist *= Mathf.Lerp(1f, s, 0.7f);
+                float frustumH = 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float dy = (miny + maxy) * 0.5f - (top + bottom) * 0.5f;
+                shift += rot * Vector3.up * dy * frustumH * 0.8f;
+            }
+            camBase = cam.transform.position;
+        }
+
+        void LateUpdate()
+        {
+            if (shake > 0f)
+            {
+                shake = Mathf.Max(0f, shake - Time.deltaTime * 2.5f);
+                cam.transform.position = camBase + Random.insideUnitSphere * shake * 0.05f;
+            }
+            else if (cam != null && camBase != Vector3.zero) cam.transform.position = camBase;
+            float t = Time.time;
+            if (slotsR != null) slotsR.sharedMaterial.color = new Color(1, 1, 1, 0.75f + 0.25f * Mathf.Sin(t * 4f));
+            if (combosR != null) combosR.sharedMaterial.color = new Color(1, 1, 1, 0.65f + 0.35f * Mathf.Sin(t * 3f));
+            if (routeR != null) routeR.sharedMaterial.color = new Color(1, 1, 1, 0.8f + 0.2f * Mathf.Sin(t * 5f));
+        }
+
+        // ---------------------------------------------------------------- board
+        static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
+
+        /// <summary>Rebuilds the tiles that changed. Monster actors are (re)spawned for monster rooms.</summary>
+        public void SyncBoard(Board b, bool showMonsters = true)
+        {
+            var want = new Dictionary<Vector2Int, string>();
+            for (int x = 0; x < GameInfo.GridW; x++)
+                for (int y = 0; y < GameInfo.GridH; y++)
+                {
+                    var p = new Vector2Int(x, y);
+                    if (!b.Node(p)) continue;
+                    string id = p == GameInfo.Entrance ? "entrance" : p == GameInfo.Exit ? (b.boss ?? "exit") : b.At(p);
+                    var closed = new bool[4];
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var q = p + Dirs[i];
+                        closed[i] = !b.Node(q);
+                    }
+                    if (p == GameInfo.Entrance) closed[2] = true;
+                    if (p == GameInfo.Exit) closed[0] = true;
+                    want[p] = id + "|" + string.Join("", System.Array.ConvertAll(closed, c => c ? "1" : "0"));
+                }
+            // remove stale
+            var oldRoom = new Dictionary<Vector2Int, string>();
+            foreach (var kv in tileKey) oldRoom[kv.Key] = kv.Value.Split('|')[0];
+            var drop = new List<Vector2Int>();
+            foreach (var kv in tileKey) if (!want.TryGetValue(kv.Key, out var w) || w != kv.Value) drop.Add(kv.Key);
+            foreach (var p in drop)
+            {
+                bool roomChanged = !want.ContainsKey(p) || want[p].Split('|')[0] != tileKey[p].Split('|')[0];
+                Destroy(tiles[p]);
+                tiles.Remove(p);
+                tileKey.Remove(p);
+                if (roomChanged) ClearMonsters(p);
+            }
+            foreach (var kv in want)
+            {
+                if (tileKey.ContainsKey(kv.Key)) continue;
+                var parts = kv.Value.Split('|');
+                var closed = new bool[4];
+                for (int i = 0; i < 4; i++) closed[i] = parts[1][i] == '1';
+                bool fresh = !oldRoom.TryGetValue(kv.Key, out var was) || was != parts[0];
+                tiles[kv.Key] = BuildTile(kv.Key, parts[0], closed, fresh);
+                tileKey[kv.Key] = kv.Value;
+                if (showMonsters && !monsters.ContainsKey(kv.Key)) SpawnRoomMonsters(kv.Key, parts[0]);
+            }
+        }
+
+        GameObject BuildTile(Vector2Int p, string id, bool[] closed, bool fresh)
+        {
+            var mb = new MB();
+            Color tint = Db.Cards.TryGetValue(id, out var cd) ? Db.TypeColor(cd.type) : Pal.H("5A6A9A");
+            Art.Tile(mb, closed, tint, p.x * 31 + p.y * 7);
+            Art.Room(mb, id, p.x * 13 + p.y * 5 + id.Length);
+            var go = new GameObject("tile " + id);
+            go.transform.SetParent(boardRoot, false);
+            go.transform.localPosition = Cell(p);
+            go.AddComponent<MeshFilter>().sharedMesh = mb.ToMesh(id);
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = lit;
+            r.shadowCastingMode = ShadowCastingMode.On;
+            if (fresh) go.AddComponent<TileDrop>();
+            switch (id)
+            {
+                case "campfire": AddLight(go.transform, new Vector3(0, 0.3f, 0), Pal.H("FF9A3A"), 2.2f, 1.6f, true); break;
+                case "blacksmith": AddLight(go.transform, new Vector3(-0.2f, 0.35f, 0.3f), Pal.H("FF7A2A"), 1.8f, 1.3f, true); break;
+                case "entrance": AddLight(go.transform, new Vector3(0, 0.45f, -0.25f), Pal.H("FFB060"), 2.0f, 1.0f, true); break;
+                case "exit": AddLight(go.transform, new Vector3(0, 0.4f, 0.2f), Pal.H("8FE3FF"), 1.8f, 1.2f, false); break;
+                case "boss_warden": AddLight(go.transform, new Vector3(0, 0.5f, 0.1f), Pal.H("FF7A3A"), 2.2f, 1.4f, true); break;
+                case "boss_lich": AddLight(go.transform, new Vector3(0, 0.5f, 0.1f), Pal.H("B06AFF"), 2.2f, 1.6f, true); break;
+                case "fountain": AddLight(go.transform, new Vector3(0, 0.35f, 0), Pal.H("4AB8FF"), 1.4f, 0.9f, false); break;
+                case "shrine": AddLight(go.transform, new Vector3(0, 0.45f, 0.12f), Pal.H("7FD0FF"), 1.4f, 0.9f, false); break;
+                case "gem_vein": AddLight(go.transform, new Vector3(0, 0.3f, 0), Pal.H("7FE0FF"), 1.3f, 0.8f, false); break;
+                case "gas_vent": AddLight(go.transform, new Vector3(0, 0.25f, 0), Pal.H("7CFF4A"), 1.2f, 0.8f, false); break;
+                case "relic_altar": AddLight(go.transform, new Vector3(0, 0.45f, 0.1f), Pal.H("FFD86A"), 1.3f, 0.9f, false); break;
+            }
+            return go;
+        }
+
+        public Mesh MonsterMesh(int art, Color skin)
+        {
+            string key = art + ":" + ColorUtility.ToHtmlStringRGB(skin);
+            if (monsterMeshes.TryGetValue(key, out var m)) return m;
+            var mb = new MB();
+            Art.Monster(mb, art, skin);
+            m = mb.ToMesh("monster" + art);
+            monsterMeshes[key] = m;
+            return m;
+        }
+
+        static Vector3[] Spots(int n)
+        {
+            if (n <= 1) return new[] { new Vector3(0, 0.02f, 0.1f) };
+            if (n == 2) return new[] { new Vector3(-0.15f, 0.02f, 0.1f), new Vector3(0.15f, 0.02f, 0.1f) };
+            return new[] { new Vector3(-0.18f, 0.02f, 0.05f), new Vector3(0.18f, 0.02f, 0.05f), new Vector3(0f, 0.02f, 0.22f) };
+        }
+
+        void SpawnRoomMonsters(Vector2Int p, string id)
+        {
+            if (!Db.Cards.TryGetValue(id, out var c) || c.mon == null) return;
+            var list = new List<Actor>();
+            var spots = Spots(c.mon.count);
+            for (int i = 0; i < c.mon.count; i++)
+            {
+                var a = Actor.Make(MonsterMesh(c.mon.art, c.mon.skin), lit, Cell(p) + spots[i], 180f, boardRoot);
+                a.floating = c.mon.art == 7;
+                if (c.mon.mimic) a.gameObject.SetActive(false); // the mimic hides as a chest in the room art until it springs
+                list.Add(a);
+            }
+            monsters[p] = list;
+        }
+
+        public List<Actor> MonstersAt(Vector2Int p) => monsters.TryGetValue(p, out var l) ? l : null;
+
+        public void ClearMonsters(Vector2Int p)
+        {
+            if (!monsters.TryGetValue(p, out var l)) return;
+            foreach (var a in l) if (a != null) Destroy(a.gameObject);
+            monsters.Remove(p);
+        }
+
+        public void ClearBoard()
+        {
+            foreach (var kv in tiles) Destroy(kv.Value);
+            tiles.Clear();
+            tileKey.Clear();
+            foreach (var p in new List<Vector2Int>(monsters.Keys)) ClearMonsters(p);
+            SetSlots(null);
+            SetRoute(null);
+            SetCombos(null);
+        }
+
+        /// <summary>Spawns the monsters of a fight (used when a fight's list differs from the room's idle figures).</summary>
+        public Actor SpawnFoe(Vector2Int p, int art, Color skin, Vector3 offset)
+        {
+            var a = Actor.Make(MonsterMesh(art, skin), lit, Cell(p) + offset, 180f, boardRoot, art >= 8 ? 1f : 1f);
+            a.floating = art == 7;
+            a.Spawn();
+            if (!monsters.TryGetValue(p, out var l)) { l = new List<Actor>(); monsters[p] = l; }
+            l.Add(a);
+            return a;
+        }
+
+        public void SpawnHero(HeroDef h)
+        {
+            if (hero != null) Destroy(hero.gameObject);
+            var mb = new MB();
+            Art.Hero(mb, h);
+            hero = Actor.Make(mb.ToMesh("hero"), lit, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot, 1.1f);
+            heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.45f, 0.1f), Pal.H("FFB868"), 1.6f, 1.2f, true);
+        }
+
+        public void HideHero() { if (hero != null) { Destroy(hero.gameObject); hero = null; } }
+
+        // ---------------------------------------------------------------- glow overlays
+        public void SetSlots(Board b, bool show = true)
+        {
+            if (b == null || !show) { slotsF.sharedMesh = null; return; }
+            var mb = new MB();
+            for (int x = 0; x < GameInfo.GridW; x++)
+                for (int y = 0; y < GameInfo.GridH; y++)
+                {
+                    var p = new Vector2Int(x, y);
+                    if (b.Node(p)) continue;
+                    bool ok = b.CanPlace(p);
+                    var c = ok ? new Color(1f, 0.82f, 0.4f, 0.55f) : new Color(0.5f, 0.45f, 0.7f, 0.12f);
+                    Frame(mb, Cell(p) + Vector3.up * 0.02f, ok ? 0.42f : 0.4f, ok ? 0.045f : 0.02f, c);
+                    if (ok) Fill(mb, Cell(p) + Vector3.up * 0.015f, 0.4f, new Color(1f, 0.75f, 0.3f, 0.08f));
+                }
+            slotsF.sharedMesh = mb.ToMesh("slots");
+        }
+
+        static void Frame(MB mb, Vector3 c, float h, float w, Color col)
+        {
+            Fill(mb, c + new Vector3(0, 0, h - w * 0.5f), new Vector2(h, w * 0.5f), col);
+            Fill(mb, c + new Vector3(0, 0, -h + w * 0.5f), new Vector2(h, w * 0.5f), col);
+            Fill(mb, c + new Vector3(h - w * 0.5f, 0, 0), new Vector2(w * 0.5f, h - w), col);
+            Fill(mb, c + new Vector3(-h + w * 0.5f, 0, 0), new Vector2(w * 0.5f, h - w), col);
+        }
+
+        static void Fill(MB mb, Vector3 c, float h, Color col) => Fill(mb, c, new Vector2(h, h), col);
+        static void Fill(MB mb, Vector3 c, Vector2 half, Color col)
+        {
+            mb.Quad(c + new Vector3(-half.x, 0, -half.y), c + new Vector3(half.x, 0, -half.y), c + new Vector3(half.x, 0, half.y), c + new Vector3(-half.x, 0, half.y), col, Vector3.up);
+        }
+
+        /// <summary>Glowing chevrons along the hero's planned route.</summary>
+        public void SetRoute(List<Vector2Int> route)
+        {
+            if (route == null || route.Count < 2) { routeF.sharedMesh = null; return; }
+            var mb = new MB();
+            var count = new Dictionary<(Vector2Int, Vector2Int), int>();
+            for (int i = 0; i + 1 < route.Count; i++)
+            {
+                var a = route[i]; var b = route[i + 1];
+                var key = (a, b);
+                count.TryGetValue(key, out int k);
+                count[key] = k + 1;
+                Vector3 pa = Cell(a), pb = Cell(b);
+                Vector3 dir = (pb - pa).normalized;
+                Vector3 side = new Vector3(dir.z, 0, -dir.x);
+                Vector3 off = side * (0.06f + 0.08f * k) + Vector3.up * (0.06f + 0.004f * i);
+                float t = i / (float)(route.Count - 1);
+                var col = Color.Lerp(new Color(1f, 0.85f, 0.35f, 0.85f), new Color(0.55f, 0.9f, 1f, 0.85f), t);
+                for (int s = 1; s <= 3; s++)
+                {
+                    Vector3 m = Vector3.Lerp(pa, pb, s / 4f) + off;
+                    Chevron(mb, m, dir, 0.075f, col);
+                }
+            }
+            routeF.sharedMesh = mb.ToMesh("route");
+        }
+
+        static void Chevron(MB mb, Vector3 c, Vector3 dir, float s, Color col)
+        {
+            Vector3 side = new Vector3(dir.z, 0, -dir.x);
+            Vector3 tip = c + dir * s, l = c - dir * s * 0.4f + side * s, r = c - dir * s * 0.4f - side * s;
+            Vector3 li = c - dir * s * 0.05f + side * s * 0.55f, ri = c - dir * s * 0.05f - side * s * 0.55f, ti = c + dir * s * 0.45f;
+            mb.Quad(l, tip, ti, li, col, Vector3.up);
+            mb.Quad(tip, r, ri, ti, col, Vector3.up);
+        }
+
+        public void SetCombos(List<Combo> combos)
+        {
+            if (combos == null || combos.Count == 0) { combosF.sharedMesh = null; return; }
+            var mb = new MB();
+            foreach (var c in combos)
+            {
+                Vector3 a = Cell(c.a) + Vector3.up * 0.33f, b = Cell(c.b) + Vector3.up * 0.33f;
+                Vector3 dir = (b - a).normalized;
+                Vector3 side = new Vector3(dir.z, 0, -dir.x) * 0.03f;
+                var col = ComboColor(c.kind);
+                mb.Quad(a - side, b - side, b + side, a + side, col, Vector3.up);
+                mb.Quad(a - Vector3.up * 0.03f, b - Vector3.up * 0.03f, b + Vector3.up * 0.03f, a + Vector3.up * 0.03f, col, side);
+                foreach (var e in new[] { a, b }) mb.Sphere(e, 0.05f, col, 6, 4);
+            }
+            combosF.sharedMesh = mb.ToMesh("combos");
+        }
+
+        public static Color ComboColor(ComboKind k)
+        {
+            switch (k)
+            {
+                case ComboKind.Scroll: return new Color(0.6f, 0.7f, 1f, 0.8f);
+                case ComboKind.Bonfire: return new Color(1f, 0.6f, 0.25f, 0.8f);
+                case ComboKind.Spikes: return new Color(0.9f, 0.9f, 1f, 0.7f);
+                case ComboKind.Gas: return new Color(0.5f, 1f, 0.35f, 0.75f);
+                case ComboKind.Gems: return new Color(0.4f, 1f, 1f, 0.8f);
+                case ComboKind.Blessed: return new Color(0.5f, 0.85f, 1f, 0.8f);
+                default: return new Color(1f, 0.35f, 0.3f, 0.8f);
+            }
+        }
+
+        /// <summary>A soft ring under a cell (where the selected card would go / the hero's fight).</summary>
+        public void SetPulse(Vector2Int? p, Color c)
+        {
+            if (p == null) { pulseF.sharedMesh = null; return; }
+            var mb = new MB();
+            var ctr = Cell(p.Value) + Vector3.up * 0.03f;
+            for (int i = 0; i < 24; i++)
+            {
+                float a0 = i * Mathf.PI / 12f, a1 = (i + 1) * Mathf.PI / 12f;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)), d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+                mb.Quad(ctr + d0 * 0.36f, ctr + d1 * 0.36f, ctr + d1 * 0.44f, ctr + d0 * 0.44f, c, Vector3.up);
+            }
+            pulseF.sharedMesh = mb.ToMesh("pulse");
+        }
+
+        // ---------------------------------------------------------------- picking
+        public bool ScreenToCell(Vector2 screen, out Vector2Int cell)
+        {
+            cell = default;
+            var ray = cam.ScreenPointToRay(screen);
+            if (Mathf.Abs(ray.direction.y) < 0.0001f) return false;
+            float t = (0.05f - ray.origin.y) / ray.direction.y;
+            if (t < 0f) return false;
+            var hit = ray.origin + ray.direction * t;
+            int x = Mathf.RoundToInt(hit.x + 1f), y = Mathf.RoundToInt(hit.z);
+            cell = new Vector2Int(x, y);
+            return Board.Inside(cell) && Mathf.Abs(hit.x + 1f - x) < 0.5f && Mathf.Abs(hit.z - y) < 0.5f;
+        }
+
+        public Vector2 WorldToGui(Vector3 w, out bool visible)
+        {
+            var s = cam.WorldToScreenPoint(w);
+            visible = s.z > 0f;
+            return new Vector2(s.x, Screen.height - s.y);
+        }
+
+        // ---------------------------------------------------------------- card art
+        /// <summary>Renders every room card's picture once: the tile, its props and its monsters, lit from the side.</summary>
+        public void RenderCardArt()
+        {
+            const int layer = 30;
+            var rig = new GameObject("CardArtRig");
+            var origin = new Vector3(60f, 0f, 60f);
+            rig.transform.position = origin;
+            var acGo = new GameObject("ArtCam");
+            acGo.transform.SetParent(rig.transform, false);
+            var ac = acGo.AddComponent<Camera>();
+            ac.enabled = false;
+            ac.cullingMask = 1 << layer;
+            ac.clearFlags = CameraClearFlags.SolidColor;
+            ac.backgroundColor = Pal.H("17131D");
+            ac.orthographic = true;
+            ac.orthographicSize = 0.5f;
+            ac.nearClipPlane = 0.1f;
+            ac.farClipPlane = 10f;
+            ac.allowHDR = false;
+            acGo.transform.position = origin + Quaternion.Euler(42f, -28f, 0) * Vector3.back * 4f + new Vector3(0, 0.1f, 0);
+            acGo.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
+            var key = new GameObject("ArtKey").AddComponent<Light>();
+            key.type = LightType.Directional;
+            key.intensity = 1.05f;
+            key.color = Pal.H("FFE2C0");
+            key.cullingMask = 1 << layer;
+            key.shadows = LightShadows.None;
+            key.transform.rotation = Quaternion.Euler(50f, -60f, 0f);
+            var fill = new GameObject("ArtFill").AddComponent<Light>();
+            fill.type = LightType.Directional;
+            fill.intensity = 0.35f;
+            fill.color = Pal.H("8090FF");
+            fill.cullingMask = 1 << layer;
+            fill.shadows = LightShadows.None;
+            fill.transform.rotation = Quaternion.Euler(30f, 120f, 0f);
+            bool fog = RenderSettings.fog;
+            RenderSettings.fog = false;
+
+            var ids = new List<string>();
+            foreach (var c in Db.CardList) ids.Add(c.id);
+            foreach (var id in ids)
+            {
+                var mb = new MB();
+                var cd = Db.Cards[id];
+                Art.Tile(mb, new[] { true, true, false, false }, Db.TypeColor(cd.type), id.Length * 7);
+                Art.Room(mb, id, id.Length * 3);
+                if (cd.mon != null)
+                {
+                    var spots = Spots(cd.mon.count);
+                    for (int i = 0; i < cd.mon.count; i++)
+                    {
+                        mb.Push(spots[i], 200f, cd.boss ? 0.95f : 1f);
+                        Art.Monster(mb, cd.mon.art, cd.mon.skin);
+                        mb.Pop();
+                    }
+                }
+                var go = new GameObject("art " + id) { layer = layer };
+                go.transform.position = origin;
+                go.AddComponent<MeshFilter>().sharedMesh = mb.ToMesh(id);
+                go.AddComponent<MeshRenderer>().sharedMaterial = lit;
+                var rt = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
+                rt.Create();
+                ac.targetTexture = rt;
+                ac.Render();
+                ac.targetTexture = null;
+                cardArt[id] = rt;
+                Destroy(go);
+            }
+            RenderSettings.fog = fog;
+            Destroy(rig);
+            Destroy(key.gameObject);
+            Destroy(fill.gameObject);
+        }
+
+        /// <summary>Re-renders card art if the GPU lost the textures (app paused on some phones).</summary>
+        public bool ArtLost()
+        {
+            foreach (var kv in cardArt) return kv.Value == null || !kv.Value.IsCreated();
+            return false;
+        }
+
+        public void RebuildArt()
+        {
+            foreach (var kv in cardArt) if (kv.Value != null) kv.Value.Release();
+            cardArt.Clear();
+            RenderCardArt();
+        }
+    }
+
+    /// <summary>Drops a freshly placed tile into position.</summary>
+    public class TileDrop : MonoBehaviour
+    {
+        float t;
+        Vector3 basePos;
+        void Start() { basePos = transform.localPosition; transform.localPosition = basePos + Vector3.up * 0.4f; }
+        void Update()
+        {
+            if (t >= 1f) return;
+            t = Mathf.Min(1f, t + Time.deltaTime / 0.22f);
+            float e = 1f - (1f - t) * (1f - t);
+            transform.localPosition = basePos + Vector3.up * 0.4f * (1f - e);
+            if (t >= 1f) transform.localPosition = basePos;
+        }
+    }
+
+    public class Flicker : MonoBehaviour
+    {
+        public float baseIntensity = 1f;
+        Light l;
+        float seed;
+        void Start() { l = GetComponent<Light>(); seed = Random.value * 100f; }
+        void Update()
+        {
+            float t = Time.time * 9f + seed;
+            l.intensity = baseIntensity * (0.85f + 0.1f * Mathf.Sin(t) + 0.06f * Mathf.Sin(t * 2.7f + 1.3f));
+        }
+    }
+}

@@ -1,0 +1,694 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DungeonDraft
+{
+    /// <summary>Starts the game automatically in any scene: no scene setup or prefabs needed.</summary>
+    public static class Boot
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Start()
+        {
+            if (Object.FindAnyObjectByType<Game>() != null) return;
+            new GameObject(GameInfo.Name).AddComponent<Game>();
+        }
+    }
+
+    public enum Scr { Title, Heroes, Unlocks, Build, Walk, Reward, Camp, End }
+
+    class Floater
+    {
+        public Vector3 world;
+        public string text;
+        public Color col;
+        public float t, life = 1.2f, size = 1f;
+        public bool big;
+    }
+
+    /// <summary>The game: screens, input, the build phase and the playback of a floor.</summary>
+    public partial class Game : MonoBehaviour
+    {
+        public static Game I;
+        Meta meta;
+        RunState run;
+        Board board;
+        Diorama dio;
+        Sfx sfx;
+        Scr scr = Scr.Title;
+
+        // build
+        int sel = -1;
+        int pressIdx = -1;
+        Vector2 pressPos;
+        bool dragging;
+        List<Vector2Int> route;
+        List<Combo> combos = new List<Combo>();
+        Vector2Int? hoverCell;
+
+        // walk playback
+        List<Ev> evs;
+        int evIdx;
+        float evWait;
+        FloorResult res;
+        readonly List<Actor> foes = new List<Actor>();
+        readonly List<int> foeHp = new List<int>();
+        readonly List<int> foeMax = new List<int>();
+        readonly List<string> foeNames = new List<string>();
+        bool inFight;
+        string fightTitle;
+        Vector2Int heroCell, prevCell;
+        int shownHp, shownMax, shownGold;
+        bool skipping;
+        float walkSpeed = 1f;
+
+        readonly List<Floater> floaters = new List<Floater>();
+        string toast; float toastT;
+        string banner, bannerSub; float bannerT;
+
+        // overlays
+        bool deckView, deckRemove, confirmQuit, settings, help;
+        int helpPage;
+        int gearPopPack = -1, gearPopSlot = -1;
+        int rewardStep;
+        bool endWon;
+        int endSouls, endFloor;
+        string endKiller;
+        Vector2 scroll;
+
+        void Awake()
+        {
+            I = this;
+            Application.targetFrameRate = 60;
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            Input.multiTouchEnabled = false;
+            meta = Meta.Load();
+            dio = gameObject.AddComponent<Diorama>();
+            dio.Init();
+            sfx = Sfx.Create(transform);
+            sfx.on = meta.sound;
+            walkSpeed = meta.fast ? 2f : 1f;
+            dio.RenderCardArt();
+            InitUI();
+            ShowTitle();
+            if (!meta.seenHelp) { help = true; helpPage = 0; }
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (paused)
+            {
+                meta.Save();
+                if (run != null && scr != Scr.Walk) run.Save();
+            }
+        }
+
+        // ---------------------------------------------------------------- screens
+        void ShowTitle()
+        {
+            scr = Scr.Title;
+            run = null;
+            board = DemoBoard();
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            dio.SpawnHero(Db.Heroes[0]);
+            dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(0.1f, 0.02f, -0.1f));
+            dio.hero.Face(Vector3.forward);
+            dio.SetCombos(board.Combos());
+            dio.SetRoute(null);
+            dio.SetSlots(null);
+        }
+
+        static Board DemoBoard()
+        {
+            var b = new Board { boss = null };
+            b.Place(new Vector2Int(1, 1), "campfire");
+            b.Place(new Vector2Int(1, 2), "skeleton_crypt");
+            b.Place(new Vector2Int(0, 2), "library");
+            b.Place(new Vector2Int(2, 2), "vault");
+            b.Place(new Vector2Int(1, 3), "goblin_den");
+            b.Place(new Vector2Int(2, 3), "gem_vein");
+            b.Place(new Vector2Int(0, 3), "spike_hall");
+            return b;
+        }
+
+        void StartRun(HeroDef h)
+        {
+            RunState.Clear();
+            run = RunState.New(h, meta);
+            meta.runs++;
+            meta.Save();
+            BeginFloor(true);
+        }
+
+        void ContinueRun()
+        {
+            run = RunState.Load();
+            if (run == null) { RunState.Clear(); ShowTitle(); return; }
+            switch (run.phase)
+            {
+                case "reward": EnterReward(false); break;
+                case "camp": EnterCamp(false); break;
+                default: BeginFloor(run.hand.Count == 0); break;
+            }
+        }
+
+        void BeginFloor(bool redraw)
+        {
+            board = new Board { boss = run.BossId };
+            if (redraw) run.DrawHand(meta);
+            run.phase = "build";
+            run.Save();
+            sel = -1;
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            dio.SpawnHero(run.H);
+            heroCell = GameInfo.Entrance;
+            dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.12f));
+            dio.hero.Face(Vector3.forward);
+            scr = Scr.Build;
+            RefreshPlan();
+            shownHp = run.hp; shownMax = run.MaxHp; shownGold = run.gold;
+            Banner(run.floor == GameInfo.Floors ? "Final floor" : "Floor " + run.floor, run.BossFloor ? "A boss waits at the exit" : "Danger target " + run.DangerTarget);
+            if (run.BossFloor) sfx.Play("roar", 0.5f);
+            else sfx.Play("door", 0.6f);
+        }
+
+        void RefreshPlan()
+        {
+            combos = board.Combos();
+            dio.SetCombos(combos);
+            route = board.ReachesExit() ? board.PlanRoute(run, run.Rng(9)) : null;
+            dio.SetRoute(route);
+            dio.SetSlots(board);
+        }
+
+        bool CursesLeft()
+        {
+            foreach (var id in run.hand) if (Db.Cards[id].type == CardType.Curse) return true;
+            return false;
+        }
+
+        bool CanGo => scr == Scr.Build && board.ReachesExit() && !CursesLeft();
+
+        void PlaceCard(int handIdx, Vector2Int cell)
+        {
+            if (handIdx < 0 || handIdx >= run.hand.Count) return;
+            if (!board.CanPlace(cell))
+            {
+                Toast(Board.Inside(cell) && !board.Node(cell) ? "Rooms must touch the entrance or another room" : "That spot is taken");
+                return;
+            }
+            board.Place(cell, run.hand[handIdx]);
+            run.hand.RemoveAt(handIdx);
+            sel = -1;
+            sfx.Play("place");
+            dio.SyncBoard(board);
+            RefreshPlan();
+            if (board.ReachesExit() && route != null && !CursesLeft() && run.floor == 1 && run.hand.Count > 0 && meta.runs <= 1)
+                Toast("The path is open. Add more rooms or press Go");
+        }
+
+        void TakeBack(Vector2Int cell)
+        {
+            if (!board.Placed(cell)) return;
+            if (!board.CanRemove(cell)) { Toast("Other rooms are linked through this one"); return; }
+            string id = board.Remove(cell);
+            run.hand.Add(id);
+            sfx.Play("undo");
+            dio.ClearMonsters(cell);
+            dio.SyncBoard(board);
+            RefreshPlan();
+        }
+
+        void Undo()
+        {
+            for (int i = board.order.Count - 1; i >= 0; i--)
+            {
+                var p = board.order[i];
+                if (board.CanRemove(p)) { TakeBack(p); return; }
+            }
+        }
+
+        void Go()
+        {
+            if (!CanGo) return;
+            sfx.Play("door");
+            run.hand.Clear();
+            var sim = new Sim(run, board, meta);
+            sim.Run(route);
+            evs = sim.events;
+            res = sim.result;
+            evIdx = 0;
+            evWait = 0.3f;
+            skipping = false;
+            inFight = false;
+            foes.Clear(); foeHp.Clear(); foeMax.Clear(); foeNames.Clear();
+            heroCell = prevCell = GameInfo.Entrance;
+            dio.SetSlots(null);
+            dio.SetPulse(null, Color.clear);
+            scr = Scr.Walk;
+        }
+
+        // ---------------------------------------------------------------- update / input
+        void Update()
+        {
+            Actor.Speed = scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f;
+            float top = 1f - HudBottom() / Screen.height;
+            float bottom = BoardBottom() / Screen.height;
+            dio.Fit(bottom, top);
+
+            for (int i = floaters.Count - 1; i >= 0; i--)
+            {
+                floaters[i].t += Time.deltaTime * (scr == Scr.Walk ? Mathf.Max(1f, walkSpeed) : 1f);
+                if (floaters[i].t >= floaters[i].life) floaters.RemoveAt(i);
+            }
+            if (toastT > 0f) toastT -= Time.deltaTime;
+            if (bannerT > 0f) bannerT -= Time.deltaTime;
+
+            if (Input.GetKeyDown(KeyCode.Escape)) Back();
+
+            if (scr == Scr.Build) BuildInput();
+            if (scr == Scr.Walk) Playback();
+
+            if (dio.ArtLost()) dio.RebuildArt();
+        }
+
+        void Back()
+        {
+            if (help) { help = false; return; }
+            if (gearPopPack >= 0 || gearPopSlot >= 0) { gearPopPack = gearPopSlot = -1; return; }
+            if (deckView) { deckView = false; deckRemove = false; return; }
+            if (settings) { settings = false; return; }
+            if (confirmQuit) { confirmQuit = false; return; }
+            switch (scr)
+            {
+                case Scr.Title: Application.Quit(); break;
+                case Scr.Heroes: case Scr.Unlocks: scr = Scr.Title; break;
+                case Scr.Build: if (sel >= 0) sel = -1; else confirmQuit = true; break;
+                case Scr.Camp: case Scr.Reward: confirmQuit = true; break;
+                case Scr.End: ShowTitle(); break;
+            }
+        }
+
+        bool OverlayOpen => help || deckView || confirmQuit || settings || gearPopPack >= 0 || gearPopSlot >= 0;
+
+        void BuildInput()
+        {
+            if (OverlayOpen) { pressIdx = -1; dragging = false; return; }
+            Vector2 mouse = Input.mousePosition;
+            Vector2 gui = new Vector2(mouse.x, Screen.height - mouse.y);
+
+            if (pressIdx >= 0)
+            {
+                if (Input.GetMouseButton(0))
+                {
+                    if (!dragging && (gui - pressPos).magnitude > U * 3f) { dragging = true; sel = pressIdx; sfx.Play("card", 0.6f); }
+                    if (dragging)
+                    {
+                        hoverCell = dio.ScreenToCell(mouse, out var c) ? c : (Vector2Int?)null;
+                        dio.SetPulse(hoverCell != null && board.CanPlace(hoverCell.Value) ? hoverCell : null, new Color(1f, 0.85f, 0.4f, 0.8f));
+                    }
+                }
+                else
+                {
+                    if (dragging)
+                    {
+                        if (hoverCell != null && board.CanPlace(hoverCell.Value)) PlaceCard(pressIdx, hoverCell.Value);
+                        else sel = pressIdx;
+                    }
+                    else
+                    {
+                        sel = sel == pressIdx ? -1 : pressIdx;
+                        sfx.Play("card", 0.6f);
+                    }
+                    pressIdx = -1;
+                    dragging = false;
+                    hoverCell = null;
+                    dio.SetPulse(null, Color.clear);
+                }
+                return;
+            }
+
+            // taps on the board
+            if (Input.GetMouseButtonUp(0))
+            {
+                if (gui.y < HudBottom() || gui.y > BoardBottomGui()) return;
+                if (!dio.ScreenToCell(mouse, out var cell)) { return; }
+                if (sel >= 0)
+                {
+                    if (board.CanPlace(cell)) PlaceCard(sel, cell);
+                    else if (board.Placed(cell)) { sel = -1; }
+                    else PlaceCard(sel, cell); // shows why it can't go there
+                }
+                else if (board.Placed(cell)) TakeBack(cell);
+            }
+        }
+
+        // ---------------------------------------------------------------- playback
+        Vector3 HeroSpot(Vector2Int cell, Vector2Int from)
+        {
+            Vector3 c = Diorama.Cell(cell);
+            Vector3 f = Diorama.Cell(from);
+            Vector3 d = f - c;
+            if (d.sqrMagnitude < 0.001f) d = Vector3.back;
+            return c + d.normalized * 0.2f + Vector3.up * 0.02f;
+        }
+
+        void Playback()
+        {
+            if (evs == null) return;
+            float dt = Time.deltaTime * walkSpeed * (skipping ? 8f : 1f);
+            evWait -= dt;
+            int guard = 0;
+            while (evWait <= 0f && guard++ < 50)
+            {
+                if (evIdx >= evs.Count) { FinishWalk(); return; }
+                var e = evs[evIdx++];
+                evWait += Show(e);
+                if (scr != Scr.Walk) return;
+            }
+        }
+
+        Actor FoeAt(int idx) => idx >= 0 && idx < foes.Count ? foes[idx] : null;
+
+        Vector3 Above(Actor a, float h = 0.45f) => a != null ? a.transform.position + Vector3.up * h : Diorama.Cell(heroCell) + Vector3.up * h;
+
+        float Show(Ev e)
+        {
+            shownHp = Mathf.Max(0, e.heroHp);
+            shownMax = e.heroMax;
+            var hero = dio.hero;
+            switch (e.kind)
+            {
+                case EvKind.Move:
+                    prevCell = heroCell;
+                    heroCell = e.cell;
+                    hero.MoveTo(HeroSpot(e.cell, prevCell), 0.34f);
+                    sfx.Play("step", 0.5f, Random.Range(0.9f, 1.1f));
+                    return 0.36f;
+                case EvKind.FightStart:
+                {
+                    inFight = true;
+                    fightTitle = e.s;
+                    foes.Clear(); foeHp.Clear(); foeMax.Clear(); foeNames.Clear();
+                    var here = dio.MonstersAt(e.cell);
+                    var pool = new List<Actor>();
+                    if (here != null) pool.AddRange(here);
+                    // a nest: the neighbour's monsters join in
+                    var partner = board.NestPartner(combos, e.cell);
+                    if (Board.Inside(partner))
+                    {
+                        var there = dio.MonstersAt(partner);
+                        if (there != null)
+                            foreach (var a in there)
+                            {
+                                a.MoveTo(Diorama.Cell(e.cell) + new Vector3(Random.Range(-0.25f, 0.25f), 0.02f, Random.Range(0.05f, 0.3f)), 0.4f);
+                                pool.Add(a);
+                            }
+                    }
+                    for (int i = 0; i < e.names.Count; i++)
+                    {
+                        Actor a = i < pool.Count ? pool[i] : null;
+                        if (a == null) a = dio.SpawnFoe(e.cell, e.arts[i], e.skins[i], new Vector3(Random.Range(-0.2f, 0.2f), 0.02f, 0.15f));
+                        if (!a.gameObject.activeSelf) { a.gameObject.SetActive(true); a.Spawn(); }
+                        a.Face(hero.transform.position - a.transform.position);
+                        foes.Add(a);
+                        foeHp.Add(e.hps[i]);
+                        foeMax.Add(Mathf.Max(e.hps[i], 1));
+                        foeNames.Add(e.names[i]);
+                    }
+                    if (foes.Count > 0) hero.Face(foes[0].transform.position - hero.transform.position);
+                    bool boss = e.cell == GameInfo.Exit && board.boss != null;
+                    if (boss) { sfx.Play("roar"); dio.shake = 0.8f; Banner(e.s, "Boss fight"); }
+                    return boss ? 1.1f : 0.45f;
+                }
+                case EvKind.HeroHit:
+                {
+                    var f = FoeAt(e.idx);
+                    if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); }
+                    if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
+                    Float(Above(f), "-" + e.a, new Color(1f, 0.95f, 0.8f), 1.1f);
+                    sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
+                    sfx.Play("hit", 0.6f, Random.Range(0.9f, 1.1f));
+                    dio.shake = Mathf.Max(dio.shake, 0.15f);
+                    return 0.4f;
+                }
+                case EvKind.AllyHit:
+                {
+                    var f = FoeAt(e.idx);
+                    if (f != null) f.Hit(Pal.H("A0D8FF"));
+                    if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
+                    Float(Above(f, 0.55f), "-" + e.a + " ally", Pal.H("A0D8FF"), 0.8f);
+                    return 0.25f;
+                }
+                case EvKind.EnemyHit:
+                {
+                    var f = FoeAt(e.idx);
+                    if (f != null) f.Lunge(hero.transform.position - f.transform.position);
+                    hero.Hit(Pal.H("FF3030"));
+                    Float(Above(hero), "-" + e.a, Pal.H("FF5050"), 1.15f);
+                    sfx.Play("hurt", 0.6f, Random.Range(0.9f, 1.1f));
+                    dio.shake = Mathf.Max(dio.shake, 0.3f);
+                    return 0.42f;
+                }
+                case EvKind.EnemyHeal:
+                {
+                    var f = FoeAt(e.idx);
+                    if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
+                    Float(Above(f, 0.55f), "+" + e.a + (e.s != null ? " " + e.s : ""), Pal.H("70E070"), 0.8f);
+                    return 0.25f;
+                }
+                case EvKind.EnemyDie:
+                {
+                    var f = FoeAt(e.idx);
+                    if (f != null) f.Die();
+                    if (e.idx < foeHp.Count) foeHp[e.idx] = 0;
+                    sfx.Play("die", 0.5f, Random.Range(0.9f, 1.2f));
+                    return 0.3f;
+                }
+                case EvKind.Summon:
+                {
+                    var a = dio.SpawnFoe(e.cell, 2, Art.Bone, new Vector3(Random.Range(-0.3f, 0.3f), 0.02f, Random.Range(-0.05f, 0.15f)));
+                    a.Face(hero.transform.position - a.transform.position);
+                    foes.Insert(0, a);
+                    foeHp.Insert(0, 5); foeMax.Insert(0, 5); foeNames.Insert(0, e.s);
+                    Float(Above(a), "Rise!", Pal.H("C0A0FF"), 1f);
+                    sfx.Play("magic");
+                    return 0.5f;
+                }
+                case EvKind.FightWon:
+                    inFight = false;
+                    return 0.25f;
+                case EvKind.HeroDie:
+                    hero.Die();
+                    sfx.Play("lose");
+                    dio.shake = 1f;
+                    return 2.0f;
+                case EvKind.Hurt:
+                    hero.Hit(Pal.H("FF3030"));
+                    Float(Above(hero), "-" + e.a + "  " + e.s, Pal.H("FF6040"), 1f);
+                    sfx.Play("trap");
+                    dio.shake = Mathf.Max(dio.shake, 0.35f);
+                    return 0.55f;
+                case EvKind.Heal:
+                    Float(Above(hero), "+" + e.a + " HP", Pal.H("6CF08A"), 1f);
+                    sfx.Play("heal");
+                    return 0.45f;
+                case EvKind.Gold:
+                    shownGold += e.a;
+                    Float(Above(hero, 0.6f), (e.a >= 0 ? "+" : "") + e.a + " gold" + (e.s != null ? "  " + e.s : ""), Pal.H("F2C14E"), 0.95f);
+                    if (e.a > 0) sfx.Play("coin", 0.8f);
+                    return 0.35f;
+                case EvKind.Gear:
+                {
+                    var g = Db.Gear[e.s];
+                    Float(Above(hero, 0.7f), g.name + (e.b == 1 ? "" : " (pack full: sold)"), Db.RarityColor(g.rarity), 1.1f, true);
+                    sfx.Play("gear");
+                    return 0.8f;
+                }
+                case EvKind.Xp:
+                    Float(Above(hero, 0.55f), "+" + e.a + " XP", Pal.H("B48CFF"), 0.75f);
+                    return 0.18f;
+                case EvKind.LevelUp:
+                    Float(Above(hero, 0.8f), "LEVEL " + e.a + "!", Pal.H("FFE070"), 1.5f, true);
+                    sfx.Play("level");
+                    return 0.8f;
+                case EvKind.Buff:
+                case EvKind.Text:
+                    Float(Above(hero, 0.62f), e.s, Pal.H("D8D0FF"), 1f);
+                    if (e.s != null && (e.s.Contains("Mimic") || e.s.Contains("Nest"))) { sfx.Play("roar", 0.5f, 1.4f); dio.shake = 0.5f; }
+                    else if (e.s != null && e.s.Contains("scroll")) sfx.Play("magic");
+                    return 0.55f;
+                case EvKind.Exit:
+                    hero.MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f), 0.5f);
+                    sfx.Play("door");
+                    return 0.9f;
+            }
+            return 0.1f;
+        }
+
+        void FinishWalk()
+        {
+            evs = null;
+            skipping = false;
+            inFight = false;
+            if (res.died) { EndRun(false); return; }
+            if (res.victory) { EndRun(true); return; }
+            meta.bestFloor = Mathf.Max(meta.bestFloor, run.floor);
+            meta.Save();
+            EnterReward(true);
+        }
+
+        void EnterReward(bool fresh)
+        {
+            if (fresh) { run.phase = "reward"; run.MakeRewards(meta); run.Save(); }
+            if (run.offer.Count == 0 && run.pendingPerks == 0) { EnterCamp(true); return; }
+            if (run.pendingPerks > 0 && run.perkOffer.Count == 0) run.MakePerkOffer();
+            rewardStep = run.offer.Count > 0 ? 0 : 1;
+            scr = Scr.Reward;
+            if (!fresh) { ShowCampScene(); }
+            if (fresh) sfx.Play("win", 0.5f);
+        }
+
+        void RewardPicked(string cardId)
+        {
+            if (cardId != null) { run.deck.Add(cardId); sfx.Play("card"); }
+            run.offer.Clear();
+            if (run.pendingPerks > 0) { rewardStep = 1; if (run.perkOffer.Count == 0) run.MakePerkOffer(); run.Save(); }
+            else EnterCamp(true);
+        }
+
+        void PerkPicked(string id)
+        {
+            run.ApplyPerk(id);
+            run.pendingPerks--;
+            sfx.Play("level", 0.6f);
+            if (run.pendingPerks > 0) { run.MakePerkOffer(); run.Save(); }
+            else EnterCamp(true);
+        }
+
+        void EnterCamp(bool fresh)
+        {
+            if (fresh) { run.phase = "camp"; run.MakeShop(meta); run.offer.Clear(); run.perkOffer.Clear(); run.Save(); }
+            scr = Scr.Camp;
+            scroll = Vector2.zero;
+            ShowCampScene();
+        }
+
+        void ShowCampScene()
+        {
+            var b = new Board();
+            b.Place(new Vector2Int(1, 1), "campfire");
+            board = b;
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            dio.SpawnHero(run.H);
+            dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(-0.22f, 0.02f, -0.18f));
+            dio.hero.Face(new Vector3(0.6f, 0, 0.5f));
+        }
+
+        void Descend()
+        {
+            run.floor++;
+            string curse = run.CurseForFloor();
+            if (curse != null)
+            {
+                run.deck.Add(curse);
+                Toast("A curse joins your deck: " + Db.Cards[curse].name);
+            }
+            run.hand.Clear();
+            BeginFloor(true);
+        }
+
+        void EndRun(bool won)
+        {
+            endWon = won;
+            endFloor = run.floor;
+            endKiller = res != null ? res.killer : null;
+            endSouls = run.souls;
+            meta.souls += run.souls;
+            meta.totalSouls += run.souls;
+            if (won) meta.wins++;
+            meta.bestFloor = Mathf.Max(meta.bestFloor, won ? GameInfo.Floors : run.floor);
+            meta.Save();
+            RunState.Clear();
+            scr = Scr.End;
+            sfx.Play(won ? "win" : "lose");
+        }
+
+        void AbandonRun()
+        {
+            if (run != null)
+            {
+                endWon = false;
+                endFloor = run.floor;
+                endKiller = "Abandoned";
+                endSouls = run.souls;
+                meta.souls += run.souls;
+                meta.totalSouls += run.souls;
+                meta.Save();
+            }
+            RunState.Clear();
+            run = null;
+            confirmQuit = false;
+            ShowTitle();
+        }
+
+        // ---------------------------------------------------------------- camp actions
+        void Rest()
+        {
+            if (run.gold < run.HealPrice || run.hp >= run.MaxHp) return;
+            run.gold -= run.HealPrice;
+            run.hp = Mathf.Min(run.MaxHp, run.hp + Mathf.CeilToInt(run.MaxHp * 0.3f));
+            sfx.Play("heal");
+            run.Save();
+        }
+
+        void BuyGear(int i)
+        {
+            var g = Db.Gear[run.shop[i]];
+            if (run.gold < g.price) { Toast("Not enough gold"); return; }
+            if (run.pack.Count >= GameInfo.PackSize) { Toast("Your backpack is full"); return; }
+            run.gold -= g.price;
+            run.pack.Add(g.id);
+            run.shop.RemoveAt(i);
+            sfx.Play("coin");
+            run.Save();
+        }
+
+        void BuyCard(int i)
+        {
+            var c = Db.Cards[run.shopCards[i]];
+            int price = RunState.CardPrice(c);
+            if (run.gold < price) { Toast("Not enough gold"); return; }
+            run.gold -= price;
+            run.deck.Add(c.id);
+            run.shopCards.RemoveAt(i);
+            sfx.Play("card");
+            run.Save();
+        }
+
+        void RemoveCard(int deckIdx)
+        {
+            if (run.removedCard || run.gold < RunState.RemovePrice || run.deck.Count <= 8) return;
+            run.gold -= RunState.RemovePrice;
+            run.deck.RemoveAt(deckIdx);
+            run.removedCard = true;
+            deckView = deckRemove = false;
+            sfx.Play("undo");
+            run.Save();
+        }
+
+        // ---------------------------------------------------------------- feedback
+        void Float(Vector3 world, string text, Color c, float size = 1f, bool big = false)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            // stack floaters that start at the same place
+            foreach (var f in floaters) if (f.t < 0.25f && (f.world - world).sqrMagnitude < 0.01f) world += Vector3.up * 0.12f;
+            floaters.Add(new Floater { world = world, text = text, col = c, size = size, big = big, life = big ? 1.8f : 1.2f });
+        }
+
+        void Toast(string s) { toast = s; toastT = 2.6f; }
+        void Banner(string a, string b) { banner = a; bannerSub = b; bannerT = 2.2f; }
+    }
+}

@@ -1,0 +1,366 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DungeonDraft
+{
+    public enum ComboKind { Scroll, Bonfire, Spikes, Gas, Gems, Blessed, Nest }
+
+    public struct Combo
+    {
+        public Vector2Int a, b;
+        public ComboKind kind;
+        public string Label
+        {
+            get
+            {
+                switch (kind)
+                {
+                    case ComboKind.Scroll: return "Spell scroll";
+                    case ComboKind.Bonfire: return "Full heal before the boss";
+                    case ComboKind.Spikes: return "Spikes hurt monsters";
+                    case ComboKind.Gas: return "Gas weakens monsters";
+                    case ComboKind.Gems: return "Gem gold";
+                    case ComboKind.Blessed: return "Blessed gear";
+                    default: return "Nest: bigger fight, +50% loot";
+                }
+            }
+        }
+    }
+
+    /// <summary>The 3x5 grid of one floor: which room card sits where, placement rules, combos and the hero's route.</summary>
+    public class Board
+    {
+        public readonly string[,] cells = new string[GameInfo.GridW, GameInfo.GridH];
+        public readonly List<Vector2Int> order = new List<Vector2Int>(); // placement order (for undo)
+        public string boss;
+
+        static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
+
+        public static bool Inside(Vector2Int p) => p.x >= 0 && p.y >= 0 && p.x < GameInfo.GridW && p.y < GameInfo.GridH;
+        public static bool IsEnd(Vector2Int p) => p == GameInfo.Entrance || p == GameInfo.Exit;
+
+        public string At(Vector2Int p) => Inside(p) ? cells[p.x, p.y] : null;
+        public CardDef Card(Vector2Int p) { var id = At(p); return id != null && Db.Cards.TryGetValue(id, out var c) ? c : null; }
+        public bool Placed(Vector2Int p) => Inside(p) && !IsEnd(p) && cells[p.x, p.y] != null;
+        public int Count => order.Count;
+
+        /// <summary>A node the hero can stand on: entrance, exit or a placed room.</summary>
+        public bool Node(Vector2Int p) => Inside(p) && (IsEnd(p) || cells[p.x, p.y] != null);
+
+        public bool CanPlace(Vector2Int p)
+        {
+            if (!Inside(p) || IsEnd(p) || cells[p.x, p.y] != null) return false;
+            foreach (var d in Dirs)
+            {
+                var q = p + d;
+                if (q == GameInfo.Entrance || Placed(q)) return true;
+            }
+            return false;
+        }
+
+        public void Place(Vector2Int p, string id) { cells[p.x, p.y] = id; order.Add(p); }
+
+        /// <summary>A room can go back to the hand if every other room still links to the entrance.</summary>
+        public bool CanRemove(Vector2Int p)
+        {
+            if (!Placed(p)) return false;
+            string keep = cells[p.x, p.y];
+            cells[p.x, p.y] = null;
+            bool ok = AllLinked();
+            cells[p.x, p.y] = keep;
+            return ok;
+        }
+
+        public string Remove(Vector2Int p)
+        {
+            string id = cells[p.x, p.y];
+            cells[p.x, p.y] = null;
+            order.Remove(p);
+            return id;
+        }
+
+        bool AllLinked()
+        {
+            var seen = new HashSet<Vector2Int> { GameInfo.Entrance };
+            var q = new Queue<Vector2Int>();
+            q.Enqueue(GameInfo.Entrance);
+            while (q.Count > 0)
+            {
+                var c = q.Dequeue();
+                foreach (var d in Dirs)
+                {
+                    var n = c + d;
+                    if (Placed(n) && seen.Add(n)) q.Enqueue(n);
+                }
+            }
+            foreach (var p in order) if (!seen.Contains(p)) return false;
+            return true;
+        }
+
+        /// <summary>True when a room touches the exit (every room is linked to the entrance by the placement rule).</summary>
+        public bool ReachesExit()
+        {
+            foreach (var d in Dirs) if (Placed(GameInfo.Exit + d)) return true;
+            return false;
+        }
+
+        public IEnumerable<Vector2Int> Neighbours(Vector2Int p)
+        {
+            foreach (var d in Dirs) { var q = p + d; if (Node(q)) yield return q; }
+        }
+
+        public int Danger
+        {
+            get { int s = 0; foreach (var p in order) { var c = Card(p); if (c != null) s += c.cost; } return s; }
+        }
+
+        // ---------- Combos ----------
+        public List<Combo> Combos()
+        {
+            var list = new List<Combo>();
+            var nested = new HashSet<Vector2Int>();
+            foreach (var p in order)
+            {
+                var c = Card(p);
+                if (c == null) continue;
+                // every unordered neighbour pair is reached once: from its left/lower room going right/up
+                AddPair(list, nested, p, p + Vector2Int.right);
+                AddPair(list, nested, p, p + Vector2Int.up);
+            }
+            // campfire next to the exit on a boss floor
+            if (boss != null)
+                foreach (var d in Dirs)
+                {
+                    var q = GameInfo.Exit + d;
+                    if (Placed(q) && At(q) == "campfire") list.Add(new Combo { a = q, b = GameInfo.Exit, kind = ComboKind.Bonfire });
+                }
+            return list;
+        }
+
+        void AddPair(List<Combo> list, HashSet<Vector2Int> nested, Vector2Int p, Vector2Int q)
+        {
+            if (!Placed(p) || !Placed(q)) return;
+            // avoid adding the same unordered pair twice
+            foreach (var cb in list) if ((cb.a == p && cb.b == q) || (cb.a == q && cb.b == p)) return;
+            var a = Card(p); var b = Card(q);
+            if (a == null || b == null) return;
+            if (TryCombo(a, b, p, q, out var k) || TryCombo(b, a, q, p, out k))
+            {
+                if (k.kind == ComboKind.Nest)
+                {
+                    if (nested.Contains(p) || nested.Contains(q)) return;
+                    nested.Add(p); nested.Add(q);
+                }
+                list.Add(k);
+            }
+        }
+
+        static bool TryCombo(CardDef a, CardDef b, Vector2Int pa, Vector2Int pb, out Combo combo)
+        {
+            combo = new Combo { a = pa, b = pb };
+            if (a.id == "library" && b.IsUndead) { combo.kind = ComboKind.Scroll; return true; }
+            if (a.id == "spike_hall" && b.IsMonster) { combo.kind = ComboKind.Spikes; return true; }
+            if (a.id == "gas_vent" && b.IsMonster) { combo.kind = ComboKind.Gas; return true; }
+            if (a.id == "gem_vein" && b.IsMonster) { combo.kind = ComboKind.Gems; return true; }
+            if (a.id == "shrine" && b.id == "armory") { combo.kind = ComboKind.Blessed; return true; }
+            if (a.IsMonster && a.id == b.id && a.type == CardType.Monster) { combo.kind = ComboKind.Nest; return true; }
+            return false;
+        }
+
+        public bool HasCombo(List<Combo> combos, Vector2Int p, ComboKind k)
+        {
+            foreach (var c in combos) if (c.kind == k && (c.a == p || c.b == p)) return true;
+            return false;
+        }
+
+        public Vector2Int NestPartner(List<Combo> combos, Vector2Int p)
+        {
+            foreach (var c in combos)
+                if (c.kind == ComboKind.Nest) { if (c.a == p) return c.b; if (c.b == p) return c.a; }
+            return new Vector2Int(-9, -9);
+        }
+
+        public int CountAround(Vector2Int p, System.Func<CardDef, bool> f)
+        {
+            int n = 0;
+            foreach (var d in Dirs) { var c = Card(p + d); if (c != null && Placed(p + d) && f(c)) n++; }
+            return n;
+        }
+
+        // ---------- Hero route ----------
+        /// <summary>How much a hero of this personality wants to walk into a room.</summary>
+        public static float Desire(CardDef c, Personality pers, RunState run)
+        {
+            if (c == null) return 0f;
+            bool seesMimic = run.HasGear("lantern");
+            CardType t = c.type;
+            if (c.mon != null && c.mon.mimic && !seesMimic) t = CardType.Treasure;
+            switch (pers)
+            {
+                case Personality.Greedy:
+                    switch (t)
+                    {
+                        case CardType.Treasure: return 5f;
+                        case CardType.Support: return c.id == "merchant" ? 2f : 1f;
+                        case CardType.Monster: return 0.6f;
+                        case CardType.Trap: return -2f;
+                        case CardType.Curse: return -1f;
+                    }
+                    break;
+                case Personality.Cautious:
+                    switch (t)
+                    {
+                        case CardType.Support: return 5f;
+                        case CardType.Treasure: return 2f;
+                        case CardType.Monster: return -4f;
+                        case CardType.Trap: return -3f;
+                        case CardType.Curse: return -2f;
+                    }
+                    break;
+                case Personality.Reckless:
+                    switch (t)
+                    {
+                        case CardType.Monster: return 3f + c.cost;
+                        case CardType.Treasure: return 1f;
+                        case CardType.Support: return 0.3f;
+                        case CardType.Trap: return 0.2f;
+                        case CardType.Curse: return 0f;
+                    }
+                    break;
+            }
+            return 0f;
+        }
+
+        /// <summary>
+        /// Plans the hero's whole walk, entrance to exit. At each step the hero looks at every unexplored room
+        /// next to where it has already been, rates the branch behind it by its personality, and walks back
+        /// through explored rooms if it has to. When nothing appeals, it heads for the exit by the shortest way.
+        /// Darkness (without a Lantern) makes those choices random.
+        /// </summary>
+        public List<Vector2Int> PlanRoute(RunState run, System.Random rng)
+        {
+            var route = new List<Vector2Int> { GameInfo.Entrance };
+            var visited = new HashSet<Vector2Int> { GameInfo.Entrance };
+            var cur = GameInfo.Entrance;
+            var pers = run.H.pers;
+            bool dark = !run.HasGear("lantern");
+            bool darkness = false;
+            foreach (var p in order) if (At(p) == "darkness") darkness = true;
+            darkness &= dark;
+
+            for (int guard = 0; guard < 64; guard++)
+            {
+                // frontier: unexplored rooms touching explored ground
+                float bestScore = 0f;
+                List<Vector2Int> bestPath = null;
+                foreach (var f in order)
+                {
+                    if (visited.Contains(f)) continue;
+                    var path = PathThrough(cur, f, visited);
+                    if (path == null) continue;
+                    float score;
+                    if (darkness) score = (float)rng.NextDouble() * 1.5f - 0.4f;
+                    else score = BranchValue(f, visited, pers, run) * Mathf.Pow(0.88f, path.Count - 1);
+                    if (score > bestScore + 0.001f || (bestPath != null && Mathf.Abs(score - bestScore) <= 0.001f && path.Count < bestPath.Count))
+                    {
+                        bestScore = score;
+                        bestPath = path;
+                    }
+                }
+                if (bestPath == null) break;
+                foreach (var s in bestPath) { route.Add(s); visited.Add(s); }
+                cur = bestPath[bestPath.Count - 1];
+            }
+
+            // to the exit: cheapest path, preferring explored rooms
+            var toExit = PathToExit(cur, visited);
+            if (toExit != null) route.AddRange(toExit);
+            return route;
+        }
+
+        /// <summary>Best desire in the unexplored branch behind f, discounted by distance.</summary>
+        float BranchValue(Vector2Int f, HashSet<Vector2Int> visited, Personality pers, RunState run)
+        {
+            float best = Desire(Card(f), pers, run);
+            if (best < 0f) return best; // the first room has to be worth entering
+            var seen = new HashSet<Vector2Int> { f };
+            var q = new Queue<(Vector2Int, int)>();
+            q.Enqueue((f, 0));
+            while (q.Count > 0)
+            {
+                var (c, d) = q.Dequeue();
+                foreach (var n in Neighbours(c))
+                {
+                    if (IsEnd(n) || visited.Contains(n) || !seen.Add(n)) continue;
+                    float v = Desire(Card(n), pers, run) * Mathf.Pow(0.7f, d + 1) - 0.4f * Mathf.Max(0f, -Desire(Card(c), pers, run));
+                    if (v > best) best = v;
+                    q.Enqueue((n, d + 1));
+                }
+            }
+            return best;
+        }
+
+        /// <summary>Path from cur to the unexplored room f, walking only through explored rooms. Excludes cur.</summary>
+        List<Vector2Int> PathThrough(Vector2Int cur, Vector2Int f, HashSet<Vector2Int> visited)
+        {
+            var prev = new Dictionary<Vector2Int, Vector2Int>();
+            var q = new Queue<Vector2Int>();
+            q.Enqueue(cur);
+            prev[cur] = cur;
+            while (q.Count > 0)
+            {
+                var c = q.Dequeue();
+                foreach (var n in Neighbours(c))
+                {
+                    if (prev.ContainsKey(n)) continue;
+                    if (n == f)
+                    {
+                        prev[n] = c;
+                        return Unwind(prev, cur, f);
+                    }
+                    if (!visited.Contains(n) || n == GameInfo.Exit) continue;
+                    prev[n] = c;
+                    q.Enqueue(n);
+                }
+            }
+            return null;
+        }
+
+        List<Vector2Int> PathToExit(Vector2Int cur, HashSet<Vector2Int> visited)
+        {
+            // Dijkstra on a tiny grid: explored rooms cost 1, unexplored 1.05 (prefer known ground on ties)
+            var dist = new Dictionary<Vector2Int, float> { [cur] = 0f };
+            var prev = new Dictionary<Vector2Int, Vector2Int> { [cur] = cur };
+            var open = new List<Vector2Int> { cur };
+            while (open.Count > 0)
+            {
+                int bi = 0;
+                for (int i = 1; i < open.Count; i++) if (dist[open[i]] < dist[open[bi]]) bi = i;
+                var c = open[bi];
+                open.RemoveAt(bi);
+                if (c == GameInfo.Exit) return Unwind(prev, cur, c);
+                foreach (var n in Neighbours(c))
+                {
+                    float nd = dist[c] + (visited.Contains(n) ? 1f : 1.05f);
+                    if (!dist.TryGetValue(n, out float od) || nd < od - 0.0001f)
+                    {
+                        dist[n] = nd;
+                        prev[n] = c;
+                        if (!open.Contains(n)) open.Add(n);
+                    }
+                }
+            }
+            return null;
+        }
+
+        static List<Vector2Int> Unwind(Dictionary<Vector2Int, Vector2Int> prev, Vector2Int start, Vector2Int end)
+        {
+            var path = new List<Vector2Int>();
+            var c = end;
+            int guard = 0;
+            while (c != start && guard++ < 100) { path.Add(c); c = prev[c]; }
+            path.Reverse();
+            return path;
+        }
+    }
+}

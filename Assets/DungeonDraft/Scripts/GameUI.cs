@@ -1,0 +1,976 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DungeonDraft
+{
+    /// <summary>All 2D interface, drawn with IMGUI on top of the 3D dungeon. Units: U = 1% of the content width.</summary>
+    public partial class Game
+    {
+        Font fTitle, fBody, fBold;
+        Texture2D tWhite, tGradV, tVignette, tGlowDot;
+        readonly Dictionary<long, GUIStyle> styles = new Dictionary<long, GUIStyle>();
+
+        static readonly Color Ink = Pal.H("F3EBDD");
+        static readonly Color Dim = Pal.H("A79FB3");
+        static readonly Color GoldC = Pal.H("F2C14E");
+        static readonly Color PanelC = new Color(0.07f, 0.06f, 0.09f, 0.92f);
+        static readonly Color Edge = Pal.H("6A5A3A");
+        static readonly Color Accent = Pal.H("E8A23A");
+        static readonly Color Red = Pal.H("E04848");
+        static readonly Color Green = Pal.H("4CC070");
+
+        float U, X0, CW, Top, Bot;
+        float listDrag; bool listDragging; float listScroll; Vector2 listPress;
+        bool blockBase;   // true while a popup is open and the screen underneath is drawn: its buttons must not take taps
+
+        bool Hit(Rect r)
+        {
+            if (blockBase || listDragging) return false;
+            return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        }
+
+        void InitUI()
+        {
+            fTitle = Resources.Load<Font>("Fonts/Cinzel-Bold");
+            fBody = Resources.Load<Font>("Fonts/AlegreyaSans-Medium");
+            fBold = Resources.Load<Font>("Fonts/AlegreyaSans-Bold");
+            tWhite = Texture2D.whiteTexture;
+            tGradV = new Texture2D(1, 64) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 64; y++) tGradV.SetPixel(0, y, new Color(1, 1, 1, y / 63f));
+            tGradV.Apply();
+            tVignette = new Texture2D(64, 64) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    float dx = (x - 31.5f) / 32f, dy = (y - 31.5f) / 32f;
+                    float d = Mathf.Sqrt(dx * dx * 0.8f + dy * dy);
+                    tVignette.SetPixel(x, y, new Color(0, 0, 0, Mathf.Clamp01((d - 0.55f) * 1.4f) * 0.85f));
+                }
+            tVignette.Apply();
+            tGlowDot = new Texture2D(32, 32) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                {
+                    float d = new Vector2(x - 15.5f, y - 15.5f).magnitude / 16f;
+                    tGlowDot.SetPixel(x, y, new Color(1, 1, 1, Mathf.Clamp01(1f - d) * Mathf.Clamp01(1f - d)));
+                }
+            tGlowDot.Apply();
+        }
+
+        void Layout()
+        {
+            float w = Mathf.Min(Screen.width, Screen.height * 0.6f);
+            U = w / 100f;
+            CW = w;
+            X0 = (Screen.width - w) * 0.5f;
+            var sa = Screen.safeArea;
+            Top = Screen.height - sa.yMax;
+            Bot = sa.y;
+        }
+
+        /// <summary>GUI y where the 3D board area starts (below the HUD).</summary>
+        float HudBottom()
+        {
+            Layout();
+            switch (scr)
+            {
+                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: return Top + 36f * U;
+                case Scr.Build: return Top + 25f * U;
+                default: return Top + 19f * U;
+            }
+        }
+
+        /// <summary>GUI y where the 3D board area ends.</summary>
+        float BoardBottomGui()
+        {
+            Layout();
+            switch (scr)
+            {
+                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: return Screen.height - Bot - 60f * U;
+                case Scr.Build: return Screen.height - Bot - 53f * U;
+                case Scr.Walk: case Scr.End: return Screen.height - Bot - 16f * U;
+                default: return Top + 19f * U + CampSceneH();
+            }
+        }
+
+        float BoardBottom() => Screen.height - BoardBottomGui();
+
+        float CampSceneH()
+        {
+            float avail = (Screen.height - Top - Bot) / U - 19f;
+            return Mathf.Clamp(avail - 140f, 12f, 48f) * U;
+        }
+
+        // ---------------------------------------------------------------- primitives
+        GUIStyle St(Font f, float sizeU, TextAnchor a, bool wrap = true)
+        {
+            int size = Mathf.Max(8, Mathf.RoundToInt(sizeU * U));
+            long key = ((long)(f != null ? f.GetInstanceID() & 0xFFFF : 0) << 32) | ((long)size << 8) | ((long)a << 1) | (wrap ? 1L : 0L);
+            if (!styles.TryGetValue(key, out var s))
+            {
+                s = new GUIStyle(GUI.skin.label) { font = f, fontSize = size, alignment = a, wordWrap = wrap, richText = false, clipping = TextClipping.Overflow, padding = new RectOffset(0, 0, 0, 0), margin = new RectOffset(0, 0, 0, 0) };
+                styles[key] = s;
+            }
+            return s;
+        }
+
+        void Txt(Rect r, string s, float sizeU, Color c, TextAnchor a = TextAnchor.MiddleCenter, Font f = null, bool shadow = true, bool wrap = true)
+        {
+            var st = St(f ?? fBody, sizeU, a, wrap);
+            if (shadow)
+            {
+                st.normal.textColor = new Color(0, 0, 0, c.a * 0.75f);
+                GUI.Label(new Rect(r.x + U * 0.25f, r.y + U * 0.3f, r.width, r.height), s, st);
+            }
+            st.normal.textColor = c;
+            GUI.Label(r, s, st);
+        }
+
+        void RR(Rect r, Color c, float radU = 1.5f) => GUI.DrawTexture(r, tWhite, ScaleMode.StretchToFill, true, 0, c, 0, radU * U);
+        void RRLine(Rect r, Color c, float widthPx, float radU = 1.5f) => GUI.DrawTexture(r, tWhite, ScaleMode.StretchToFill, true, 0, c, widthPx, radU * U);
+        void Fill(Rect r, Color c) => GUI.DrawTexture(r, tWhite, ScaleMode.StretchToFill, true, 0, c, 0, 0);
+        void Ico(Rect r, string name, Color c) => GUI.DrawTexture(r, Icons.Get(name), ScaleMode.ScaleToFit, true, 0, c, 0, 0);
+
+        void Panel(Rect r, float alpha = 1f)
+        {
+            RR(new Rect(r.x + U * 0.4f, r.y + U * 0.6f, r.width, r.height), new Color(0, 0, 0, 0.45f * alpha), 2.2f);
+            RR(r, new Color(PanelC.r, PanelC.g, PanelC.b, PanelC.a * alpha), 2.2f);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, Mathf.Min(r.height, 10f * U)), tGradV, ScaleMode.StretchToFill, true, 0, new Color(1, 0.85f, 0.6f, 0.05f * alpha), 0, 2.2f * U);
+            RRLine(r, new Color(Edge.r, Edge.g, Edge.b, 0.8f * alpha), Mathf.Max(1f, U * 0.25f), 2.2f);
+        }
+
+        enum Btn { Normal, Primary, Danger, Ghost }
+
+        bool Button(Rect r, string label, Btn kind = Btn.Normal, bool enabled = true, float sizeU = 3.6f)
+        {
+            bool hot = enabled && r.Contains(Event.current.mousePosition) && Input.GetMouseButton(0);
+            Color bg, fg = Ink, line;
+            switch (kind)
+            {
+                case Btn.Primary: bg = Pal.H("B8741E"); line = Pal.H("F2C14E"); fg = Pal.H("1A1206"); break;
+                case Btn.Danger: bg = Pal.H("7A2626"); line = Pal.H("D05050"); break;
+                case Btn.Ghost: bg = new Color(1, 1, 1, 0.06f); line = new Color(1, 1, 1, 0.2f); break;
+                default: bg = Pal.H("2E2838"); line = Pal.H("6A5A7A"); break;
+            }
+            if (!enabled) { bg = Pal.H("26222C"); line = Pal.H("3A3444"); fg = Pal.H("6E6878"); }
+            Rect d = hot ? new Rect(r.x, r.y + U * 0.3f, r.width, r.height) : r;
+            if (!hot) RR(new Rect(r.x, r.y + U * 0.5f, r.width, r.height), new Color(0, 0, 0, 0.5f), 1.8f);
+            RR(d, bg, 1.8f);
+            if (kind == Btn.Primary && enabled) GUI.DrawTexture(new Rect(d.x, d.y, d.width, d.height * 0.55f), tGradV, ScaleMode.StretchToFill, true, 0, new Color(1, 0.9f, 0.6f, 0.35f), 0, 1.8f * U);
+            RRLine(d, line, Mathf.Max(1f, U * 0.3f), 1.8f);
+            Txt(d, label, sizeU, fg, TextAnchor.MiddleCenter, kind == Btn.Primary ? fTitle : fBold, kind != Btn.Primary);
+            if (!enabled || listDragging) { Hit(r); return false; }
+            if (Hit(r)) { sfx.Play("click", 0.7f); return true; }
+            return false;
+        }
+
+        void Bar(Rect r, float frac, Color c, Color back)
+        {
+            RR(r, back, r.height / U * 0.5f);
+            if (frac > 0.001f) RR(new Rect(r.x, r.y, Mathf.Max(r.height, r.width * Mathf.Clamp01(frac)), r.height), c, r.height / U * 0.5f);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, r.height * 0.5f), tGradV, ScaleMode.StretchToFill, true, 0, new Color(1, 1, 1, 0.15f), 0, r.height * 0.5f);
+        }
+
+        // ---------------------------------------------------------------- cards
+        void CardFace(Rect r, CardDef c, bool selected, float alpha = 1f, bool details = false)
+        {
+            float k = r.width / (16f * U);
+            Color type = Db.TypeColor(c.type);
+            RR(new Rect(r.x + U * 0.5f * k, r.y + U * 0.9f * k, r.width, r.height), new Color(0, 0, 0, 0.55f * alpha), 1.6f * k);
+            RR(r, new Color(0.11f, 0.09f, 0.13f, alpha), 1.6f * k);
+            // art
+            float pad = 1f * U * k;
+            Rect art = new Rect(r.x + pad, r.y + r.height * 0.2f, r.width - pad * 2f, r.width - pad * 2f);
+            if (art.yMax > r.yMax - r.height * 0.18f) art.height = r.yMax - r.height * 0.18f - art.y;
+            if (dio.cardArt.TryGetValue(c.id, out var tex) && tex != null)
+                GUI.DrawTexture(art, tex, ScaleMode.ScaleAndCrop, false, 0, new Color(1, 1, 1, alpha), 0, 1f * U * k);
+            // header
+            Rect head = new Rect(r.x, r.y, r.width, r.height * 0.2f);
+            RR(head, new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha), 1.6f * k);
+            Fill(new Rect(head.x, head.yMax - head.height * 0.3f, head.width, head.height * 0.3f), new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha));
+            string name = c.name;
+            float ns = (name.Length > 13 ? 2.0f : name.Length > 10 ? 2.3f : 2.6f) * k;
+            Txt(new Rect(head.x + pad, head.y, head.width - pad * 2f, head.height), name.ToUpperInvariant(), ns, new Color(1, 0.97f, 0.9f, alpha), TextAnchor.MiddleCenter, fTitle);
+            // danger cost
+            if (c.cost > 0)
+            {
+                float ds = 4.2f * U * k;
+                Rect dr = new Rect(art.xMax - ds - U * 0.4f * k, art.y + U * 0.4f * k, ds, ds);
+                RR(dr, new Color(0.1f, 0.02f, 0.02f, 0.85f * alpha), 2.1f * k);
+                Ico(new Rect(dr.x + ds * 0.1f, dr.y + ds * 0.08f, ds * 0.5f, ds * 0.5f), "skull", new Color(1, 1, 1, alpha));
+                Txt(new Rect(dr.x + ds * 0.45f, dr.y + ds * 0.3f, ds * 0.5f, ds * 0.6f), c.cost.ToString(), 2.4f * k, new Color(1f, 0.55f, 0.5f, alpha), TextAnchor.MiddleCenter, fBold);
+            }
+            // footer
+            Rect foot = new Rect(r.x + pad, art.yMax + U * 0.3f * k, r.width - pad * 2f, r.yMax - art.yMax - U * 0.5f * k);
+            string sub = Db.TypeName(c.type);
+            if (c.mon != null) sub = (c.mon.count > 1 ? c.mon.count + "x " : "") + "HP " + c.mon.hp + "  ATK " + c.mon.atk;
+            Txt(foot, sub, 2.0f * k, new Color(type.r * 0.5f + 0.5f, type.g * 0.5f + 0.5f, type.b * 0.5f + 0.5f, alpha), TextAnchor.MiddleCenter, fBold, false);
+            if (details)
+            {
+                Rect dt = new Rect(r.x + pad, r.yMax + U * 1f, r.width - pad * 2f, 14f * U);
+                Txt(dt, c.text, 2.6f, Dim, TextAnchor.UpperCenter, fBody, false);
+            }
+            RRLine(r, selected ? GoldC : new Color(type.r, type.g, type.b, 0.85f * alpha), selected ? U * 0.7f : Mathf.Max(1f, U * 0.3f), 1.6f * k);
+        }
+
+        void GearTile(Rect r, GearDef g, string emptyIcon, bool selected = false, string price = null)
+        {
+            RR(r, new Color(0.12f, 0.1f, 0.15f, 0.95f), 1.6f);
+            if (g == null)
+            {
+                RRLine(r, new Color(1, 1, 1, 0.12f), Mathf.Max(1f, U * 0.25f), 1.6f);
+                if (emptyIcon != null) Ico(new Rect(r.x + r.width * 0.25f, r.y + r.height * 0.15f, r.width * 0.5f, r.width * 0.5f), emptyIcon, Color.white);
+                return;
+            }
+            var rc = Db.RarityColor(g.rarity);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, r.height * 0.7f), tGlowDot, ScaleMode.StretchToFill, true, 0, new Color(rc.r, rc.g, rc.b, 0.25f), 0, 0);
+            float isz = Mathf.Min(r.width * 0.62f, r.height * 0.56f);
+            Ico(new Rect(r.x + (r.width - isz) * 0.5f, r.y + r.height * 0.06f, isz, isz), g.id, Color.white);
+            Txt(new Rect(r.x + U * 0.4f, r.y + r.height * 0.6f, r.width - U * 0.8f, r.height * 0.4f - (price != null ? 3.2f * U : 0f)), g.name, 2.1f, Ink, TextAnchor.MiddleCenter, fBold, true);
+            if (price != null) Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.2f * U), price, 2.3f, GoldC, TextAnchor.MiddleCenter, fBold);
+            RRLine(r, selected ? GoldC : rc, selected ? U * 0.6f : Mathf.Max(1f, U * 0.3f), 1.6f);
+        }
+
+        // ---------------------------------------------------------------- OnGUI
+        void OnGUI()
+        {
+            Layout();
+            GUI.depth = 0;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), tVignette, ScaleMode.StretchToFill, true);
+            blockBase = OverlayOpen || shopPop >= 0 || shopCardPop >= 0 || newRunConfirm;
+
+            switch (scr)
+            {
+                case Scr.Title: DrawTitle(); break;
+                case Scr.Heroes: DrawHeroes(); break;
+                case Scr.Unlocks: DrawUnlocks(); break;
+                case Scr.Build: DrawWorldLabels(); DrawHud(); DrawBuild(); break;
+                case Scr.Walk: DrawWorldLabels(); DrawHud(); DrawWalk(); break;
+                case Scr.Reward: DrawHud(); DrawReward(); break;
+                case Scr.Camp: DrawHud(); DrawCamp(); break;
+                case Scr.End: DrawEnd(); break;
+            }
+            blockBase = false;
+            DrawFloaters();
+            DrawBanner();
+            if (deckView) DrawDeck();
+            if (gearPopPack >= 0 || gearPopSlot >= 0) DrawGearPop();
+            if (confirmQuit) DrawMenu();
+            if (settings) DrawSettings();
+            if (help) DrawHelp();
+            if (toastT > 0f && !string.IsNullOrEmpty(toast))
+            {
+                float a = Mathf.Clamp01(toastT * 2f);
+                var st = St(fBold, 3.2f, TextAnchor.MiddleCenter, false);
+                float w = Mathf.Min(CW - 8f * U, st.CalcSize(new GUIContent(toast)).x + 8f * U);
+                Rect r = new Rect(Screen.width * 0.5f - w * 0.5f, BoardBottomGui() - 9f * U, w, 7f * U);
+                RR(r, new Color(0.05f, 0.04f, 0.06f, 0.92f * a), 3.5f);
+                RRLine(r, new Color(GoldC.r, GoldC.g, GoldC.b, 0.6f * a), Mathf.Max(1f, U * 0.25f), 3.5f);
+                Txt(r, toast, 3.2f, new Color(Ink.r, Ink.g, Ink.b, a), TextAnchor.MiddleCenter, fBold);
+            }
+        }
+
+        void DrawFloaters()
+        {
+            foreach (var f in floaters)
+            {
+                var p = dio.WorldToGui(f.world, out bool vis);
+                if (!vis) continue;
+                float k = f.t / f.life;
+                float a = k < 0.7f ? 1f : 1f - (k - 0.7f) / 0.3f;
+                float rise = (1f - Mathf.Pow(1f - Mathf.Min(1f, k * 1.5f), 2f)) * 7f * U;
+                float pop = f.t < 0.12f ? Mathf.Lerp(1.5f, 1f, f.t / 0.12f) : 1f;
+                float size = (f.big ? 4.6f : 3.5f) * f.size * pop;
+                Rect r = new Rect(p.x - 30f * U, p.y - rise - 4f * U, 60f * U, 8f * U);
+                Txt(r, f.text, size, new Color(f.col.r, f.col.g, f.col.b, a), TextAnchor.MiddleCenter, f.big ? fTitle : fBold, true, false);
+            }
+        }
+
+        void DrawBanner()
+        {
+            if (bannerT <= 0f || string.IsNullOrEmpty(banner)) return;
+            float t = 2.2f - bannerT;
+            float a = Mathf.Clamp01(t * 4f) * Mathf.Clamp01(bannerT * 2f);
+            float y = HudBottom() + (BoardBottomGui() - HudBottom()) * 0.32f;
+            Rect band = new Rect(0, y - 6f * U, Screen.width, 15f * U);
+            GUI.DrawTexture(band, tGlowDot, ScaleMode.StretchToFill, true, 0, new Color(0, 0, 0, 0.75f * a), 0, 0);
+            Txt(new Rect(0, y - 5f * U, Screen.width, 8f * U), banner.ToUpperInvariant(), 6.5f, new Color(GoldC.r, GoldC.g, GoldC.b, a), TextAnchor.MiddleCenter, fTitle);
+            if (!string.IsNullOrEmpty(bannerSub)) Txt(new Rect(0, y + 3f * U, Screen.width, 5f * U), bannerSub, 3.4f, new Color(Ink.r, Ink.g, Ink.b, a), TextAnchor.MiddleCenter, fBold);
+        }
+
+        // ---------------------------------------------------------------- HUD
+        void DrawHud()
+        {
+            if (run == null) return;
+            Rect p = new Rect(X0 + 2f * U, Top + 1.5f * U, CW - 4f * U, 16f * U);
+            Panel(p);
+            float x = p.x + 2.5f * U;
+            // row 1: floor and hero
+            string floorTxt = "FLOOR " + run.floor + " / " + GameInfo.Floors;
+            Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
+            if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
+            Txt(new Rect(p.xMax - 62f * U, p.y + 1.2f * U, 50f * U, 5f * U), run.H.name + "  Lv " + run.level, 3f, Dim, TextAnchor.MiddleRight, fBold, false);
+            if (Button(new Rect(p.xMax - 10f * U, p.y + 1.2f * U, 8f * U, 6f * U), "≡", Btn.Ghost, true, 4.2f)) settings = true;
+
+            // row 2: HP, gold
+            int hp = scr == Scr.Walk ? shownHp : run.hp, max = scr == Scr.Walk ? shownMax : run.MaxHp;
+            int gold = scr == Scr.Walk ? shownGold : run.gold;
+            float y2 = p.y + 7.4f * U;
+            Ico(new Rect(x, y2, 4.4f * U, 4.4f * U), "heart", Color.white);
+            Rect hb = new Rect(x + 5.4f * U, y2 + 0.7f * U, 38f * U, 3.2f * U);
+            float frac = max > 0 ? hp / (float)max : 0f;
+            Bar(hb, frac, frac > 0.5f ? Pal.H("D23C3C") : frac > 0.25f ? Pal.H("E07A2A") : Pal.H("FF2A2A"), Pal.H("3A1A1E"));
+            Txt(hb, hp + " / " + max, 2.5f, Color.white, TextAnchor.MiddleCenter, fBold);
+            float gx = hb.xMax + 3f * U;
+            Ico(new Rect(gx, y2, 4.4f * U, 4.4f * U), "gold", Color.white);
+            Txt(new Rect(gx + 5f * U, y2, 14f * U, 4.4f * U), gold.ToString(), 3.2f, GoldC, TextAnchor.MiddleLeft, fBold);
+            // stats
+            float sx = gx + 15f * U;
+            StatChip(new Rect(sx, y2, 10f * U, 4.4f * U), "atk", run.Atk);
+            StatChip(new Rect(sx + 10.5f * U, y2, 10f * U, 4.4f * U), "def", run.Def);
+            StatChip(new Rect(sx + 21f * U, y2, 10f * U, 4.4f * U), "spd", run.Spd);
+            // xp thin bar
+            Bar(new Rect(p.x + 2.5f * U, p.yMax - 2.6f * U, p.width - 5f * U, 1.1f * U), run.xp / (float)run.XpNeed, Pal.H("9A6AF0"), Pal.H("241A36"));
+
+            if (scr == Scr.Build)
+            {
+                // danger meter
+                int danger = board.Danger, target = run.DangerTarget;
+                Rect dm = new Rect(X0 + 14f * U, p.yMax + 1.6f * U, CW - 28f * U, 5.4f * U);
+                RR(dm, new Color(0.06f, 0.05f, 0.07f, 0.85f), 2.7f);
+                Ico(new Rect(dm.x + 1f * U, dm.y + 0.6f * U, 4.2f * U, 4.2f * U), "skull", Color.white);
+                Rect bar = new Rect(dm.x + 6f * U, dm.y + 1.6f * U, dm.width * 0.45f, 2.2f * U);
+                float maxD = Mathf.Max(target * 1.6f, danger + 1);
+                Bar(bar, danger / maxD, danger > target ? Pal.H("FF5A3A") : Pal.H("C08A3A"), Pal.H("2A2026"));
+                float tx = bar.x + bar.width * (target / maxD);
+                Fill(new Rect(tx - U * 0.2f, bar.y - U * 0.6f, U * 0.4f, bar.height + U * 1.2f), GoldC);
+                string dl = "Danger " + danger + " / " + target + (danger > target ? "  +" + (danger - target) * 4 + " gold, +" + (danger - target) + " souls" : "");
+                Txt(new Rect(bar.xMax + 1.5f * U, dm.y, dm.xMax - bar.xMax - 2f * U, dm.height), dl, 2.3f, danger > target ? Pal.H("FFB08A") : Dim, TextAnchor.MiddleLeft, fBold, false);
+            }
+        }
+
+        void StatChip(Rect r, string icon, int v)
+        {
+            Ico(new Rect(r.x, r.y + r.height * 0.1f, r.height * 0.8f, r.height * 0.8f), icon, Color.white);
+            Txt(new Rect(r.x + r.height * 0.85f, r.y, r.width - r.height * 0.85f, r.height), v.ToString(), 3.1f, Ink, TextAnchor.MiddleLeft, fBold);
+        }
+
+        void DrawWorldLabels()
+        {
+            if (scr == Scr.Build && combos != null)
+            {
+                foreach (var c in combos)
+                {
+                    Vector3 mid = (Diorama.Cell(c.a) + Diorama.Cell(c.b)) * 0.5f + Vector3.up * 0.4f;
+                    var gp = dio.WorldToGui(mid, out bool vis);
+                    if (!vis) continue;
+                    var st = St(fBold, 2.1f, TextAnchor.MiddleCenter, false);
+                    string s = c.Label;
+                    float w = st.CalcSize(new GUIContent(s)).x + 2.4f * U;
+                    Rect r = new Rect(gp.x - w * 0.5f, gp.y - 1.9f * U, w, 3.8f * U);
+                    var col = Diorama.ComboColor(c.kind);
+                    RR(r, new Color(0.05f, 0.04f, 0.07f, 0.85f), 1.9f);
+                    RRLine(r, new Color(col.r, col.g, col.b, 0.9f), Mathf.Max(1f, U * 0.2f), 1.9f);
+                    Txt(r, s, 2.1f, new Color(col.r * 0.4f + 0.6f, col.g * 0.4f + 0.6f, col.b * 0.4f + 0.6f), TextAnchor.MiddleCenter, fBold, false);
+                }
+            }
+            if (scr == Scr.Walk && inFight)
+            {
+                for (int i = 0; i < foes.Count; i++)
+                {
+                    var a = foes[i];
+                    if (a == null || !a.gameObject.activeSelf || a.Dead || i >= foeHp.Count) continue;
+                    var gp = dio.WorldToGui(a.transform.position + Vector3.up * 0.42f * a.transform.localScale.y, out bool vis);
+                    if (!vis) continue;
+                    float w = 9f * U;
+                    Rect r = new Rect(gp.x - w * 0.5f, gp.y - 2.4f * U, w, 1.4f * U);
+                    Bar(r, foeHp[i] / (float)Mathf.Max(1, foeMax[i]), Pal.H("D84040"), new Color(0, 0, 0, 0.7f));
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- build
+        readonly List<Rect> cardRects = new List<Rect>();
+
+        void DrawBuild()
+        {
+            float yButtons = Screen.height - Bot - 10.5f * U;
+            float handH = 24f * U, cardW = 16f * U;
+            float yHand = yButtons - handH - 1.5f * U;
+            float yDetail = yHand - 12f * U;
+
+            // detail / hint strip
+            Rect det = new Rect(X0 + 2f * U, yDetail, CW - 4f * U, 10.5f * U);
+            Panel(det, 0.95f);
+            if (sel >= 0 && sel < run.hand.Count)
+            {
+                var c = Db.Cards[run.hand[sel]];
+                var tc = Db.TypeColor(c.type);
+                Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 4.5f * U), c.name + "   ·   " + Db.TypeName(c.type) + (c.cost > 0 ? "   ·   Danger " + c.cost : ""), 3f, new Color(tc.r * 0.5f + 0.5f, tc.g * 0.5f + 0.5f, tc.b * 0.5f + 0.5f), TextAnchor.MiddleLeft, fBold, false);
+                Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 5f * U), c.text, 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
+            }
+            else
+            {
+                string hint;
+                if (CursesLeft()) hint = "Curses in your hand must be placed before you can go.";
+                else if (!board.ReachesExit()) hint = "Tap a card, then a glowing spot (or drag it). Build a path of rooms from the entrance to the exit.";
+                else hint = "The gold arrows show where " + run.H.name.Split(' ')[1] + " will walk. Add rooms, tap a placed room to take it back, or press Go.";
+                Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
+            }
+
+            // hand
+            int n = run.hand.Count;
+            cardRects.Clear();
+            float avail = CW - 4f * U;
+            float step = n > 1 ? Mathf.Min(cardW + 0.8f * U, (avail - cardW) / (n - 1)) : 0f;
+            float total = n > 0 ? cardW + step * (n - 1) : 0f;
+            float hx = X0 + (CW - total) * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                float lift = i == sel ? (dragging ? 0f : 2.2f * U) : 0f;
+                cardRects.Add(new Rect(hx + step * i, yHand - lift, cardW, handH));
+            }
+            // input: press on the top-most card under the finger
+            var ev = Event.current;
+            if (ev.type == EventType.MouseDown && !OverlayOpen)
+            {
+                for (int i = n - 1; i >= 0; i--)
+                {
+                    if (i == sel) continue;
+                    if (cardRects[i].Contains(ev.mousePosition)) { pressIdx = i; pressPos = ev.mousePosition; ev.Use(); break; }
+                }
+                if (sel >= 0 && sel < n && cardRects[sel].Contains(ev.mousePosition) && pressIdx < 0) { pressIdx = sel; pressPos = ev.mousePosition; ev.Use(); }
+            }
+            for (int i = 0; i < n; i++)
+            {
+                if (i == sel) continue;
+                CardFace(cardRects[i], Db.Cards[run.hand[i]], false, dragging && i == pressIdx ? 0.3f : 1f);
+            }
+            if (sel >= 0 && sel < n)
+            {
+                Rect r = cardRects[sel];
+                if (dragging)
+                {
+                    Vector2 m = ev.mousePosition;
+                    r = new Rect(m.x - cardW * 0.5f, m.y - handH * 0.8f, cardW, handH);
+                }
+                CardFace(r, Db.Cards[run.hand[sel]], true);
+            }
+            if (n == 0) Txt(new Rect(X0, yHand, CW, handH), "No cards left in your hand", 3f, Dim, TextAnchor.MiddleCenter, fBody, false);
+
+            // buttons
+            float bw = (CW - 8f * U) / 4f;
+            if (Button(new Rect(X0 + 2f * U, yButtons, bw, 8.5f * U), "Deck " + run.deck.Count, Btn.Normal)) { deckView = true; deckRemove = false; }
+            if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Undo", Btn.Normal, board.Count > 0)) Undo();
+            if (Button(new Rect(X0 + 4f * U + bw * 2f, yButtons, bw * 2f, 8.5f * U), "GO", Btn.Primary, CanGo, 4.6f)) Go();
+        }
+
+        // ---------------------------------------------------------------- walk
+        void DrawWalk()
+        {
+            float y = Screen.height - Bot - 12f * U;
+            if (inFight && foes.Count > 0)
+            {
+                Rect fp = new Rect(X0 + 2f * U, y - 11f * U, CW - 4f * U, 9.5f * U);
+                Panel(fp, 0.9f);
+                Txt(new Rect(fp.x + 2.5f * U, fp.y + 0.5f * U, fp.width * 0.5f, 4f * U), (fightTitle ?? "Fight").ToUpperInvariant(), 2.8f, Pal.H("FF8A6A"), TextAnchor.MiddleLeft, fTitle);
+                int alive = 0;
+                for (int i = 0; i < foeHp.Count; i++) if (foeHp[i] > 0) alive++;
+                Txt(new Rect(fp.x + fp.width * 0.5f, fp.y + 0.5f * U, fp.width * 0.5f - 2.5f * U, 4f * U), alive + " left", 2.6f, Dim, TextAnchor.MiddleRight, fBold, false);
+                int shown = Mathf.Min(4, foeHp.Count);
+                float w = (fp.width - 5f * U) / Mathf.Max(1, shown);
+                for (int i = 0; i < shown; i++)
+                {
+                    Rect r = new Rect(fp.x + 2.5f * U + w * i, fp.y + 5f * U, w - 1.5f * U, 3f * U);
+                    Bar(r, foeHp[i] / (float)Mathf.Max(1, foeMax[i]), foeHp[i] > 0 ? Pal.H("C83A3A") : Pal.H("3A2A2E"), Pal.H("2A1A1E"));
+                    Txt(r, foeNames[i] + " " + foeHp[i], 2.1f, Color.white, TextAnchor.MiddleCenter, fBold);
+                }
+            }
+            float bw = (CW - 6f * U) / 2f;
+            string sp = walkSpeed >= 2f ? "Speed 2x" : "Speed 1x";
+            if (Button(new Rect(X0 + 2f * U, y, bw, 9f * U), sp, Btn.Normal))
+            {
+                walkSpeed = walkSpeed >= 2f ? 1f : 2f;
+                meta.fast = walkSpeed >= 2f;
+                meta.Save();
+            }
+            if (Button(new Rect(X0 + 4f * U + bw, y, bw, 9f * U), skipping ? "Skipping..." : "Skip", Btn.Normal, !skipping)) skipping = true;
+        }
+
+        // ---------------------------------------------------------------- reward
+        void DrawReward()
+        {
+            float y0 = BoardBottomGui() + 1f * U;
+            Rect p = new Rect(X0 + 2f * U, y0, CW - 4f * U, Screen.height - Bot - y0 - 2f * U);
+            Panel(p);
+            float y = p.y + 2f * U;
+            Txt(new Rect(p.x, y, p.width, 7f * U), "FLOOR " + run.floor + " CLEARED", 5f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 8f * U;
+            if (res != null)
+            {
+                string line = "+" + Mathf.Max(0, res.gold) + " gold    +" + res.xp + " XP    +" + res.souls + " souls";
+                Txt(new Rect(p.x, y, p.width, 4.5f * U), line, 3f, Ink, TextAnchor.MiddleCenter, fBold);
+                y += 5f * U;
+                if (res.over > 0) { Txt(new Rect(p.x, y, p.width, 4f * U), "Danger bonus: +" + res.over * 4 + " gold, +" + res.over + " souls", 2.7f, Pal.H("FFB08A"), TextAnchor.MiddleCenter, fBold); y += 4.5f * U; }
+                if (res.found.Count > 0)
+                {
+                    var names = new List<string>();
+                    foreach (var g in res.found) names.Add(Db.Gear[g].name);
+                    Txt(new Rect(p.x + 3f * U, y, p.width - 6f * U, 4f * U), "Found: " + string.Join(", ", names) + "  (equip it at camp)", 2.7f, Pal.H("8FD0FF"), TextAnchor.MiddleCenter, fBold, false);
+                    y += 4.5f * U;
+                }
+            }
+            y += 2f * U;
+            if (rewardStep == 0)
+            {
+                Txt(new Rect(p.x, y, p.width, 5f * U), "Add a room card to your deck", 3.6f, Ink, TextAnchor.MiddleCenter, fBold);
+                y += 6.5f * U;
+                int n = run.offer.Count;
+                float cw = 27f * U, ch = 38f * U, gap = 3f * U;
+                float x = p.x + (p.width - (cw * n + gap * (n - 1))) * 0.5f;
+                for (int i = 0; i < n; i++)
+                {
+                    var c = Db.Cards[run.offer[i]];
+                    Rect r = new Rect(x + i * (cw + gap), y, cw, ch);
+                    CardFace(r, c, false, 1f, true);
+                    if (Hit(new Rect(r.x, r.y, r.width, r.height + 14f * U))) { RewardPicked(c.id); return; }
+                }
+                float by = Mathf.Min(p.yMax - 11f * U, y + ch + 17f * U);
+                if (Button(new Rect(p.x + p.width * 0.3f, by, p.width * 0.4f, 8f * U), "Skip", Btn.Ghost)) RewardPicked(null);
+            }
+            else
+            {
+                Txt(new Rect(p.x, y, p.width, 6f * U), "LEVEL UP! Choose a perk", 4.2f, Pal.H("FFE070"), TextAnchor.MiddleCenter, fTitle);
+                y += 9f * U;
+                foreach (var id in new List<string>(run.perkOffer))
+                {
+                    var pk = Db.Perk(id);
+                    if (pk == null) continue;
+                    Rect r = new Rect(p.x + 6f * U, y, p.width - 12f * U, 14f * U);
+                    if (Button(r, "", Btn.Normal)) { PerkPicked(id); return; }
+                    Txt(new Rect(r.x, r.y + 1.5f * U, r.width, 6f * U), pk.name.ToUpperInvariant(), 3.8f, GoldC, TextAnchor.MiddleCenter, fTitle);
+                    Txt(new Rect(r.x, r.y + 7.5f * U, r.width, 5f * U), pk.text, 3.2f, Ink, TextAnchor.MiddleCenter, fBold);
+                    y += 16f * U;
+                }
+                Txt(new Rect(p.x, y, p.width, 5f * U), "Levelling up already gave +3 Max HP and +1 ATK", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            }
+        }
+
+        // ---------------------------------------------------------------- camp
+        void DrawCamp()
+        {
+            float y0 = BoardBottomGui() + 1f * U;
+            Rect p = new Rect(X0 + 2f * U, y0, CW - 4f * U, Screen.height - Bot - y0 - 2f * U);
+            Panel(p);
+            float x = p.x + 3f * U, w = p.width - 6f * U;
+            float y = p.y + 1.5f * U;
+            Txt(new Rect(p.x, y, p.width, 6f * U), "CAMP", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 7f * U;
+
+            // rest
+            bool canRest = run.gold >= run.HealPrice && run.hp < run.MaxHp;
+            if (Button(new Rect(x, y, w, 8f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.3f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3.2f)) Rest();
+            y += 10f * U;
+
+            // gear
+            Txt(new Rect(x, y, w, 4.5f * U), "EQUIPPED", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            Txt(new Rect(x + w * 0.42f, y, w * 0.58f, 4.5f * U), "BACKPACK  (tap to equip or sell)", 2.4f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            y += 5f * U;
+            float tw = (w - 6f * U) / 7f;
+            float th = tw * 1.15f;
+            string[] empty = { "slot_weapon", "slot_armor", "slot_trinket" };
+            for (int i = 0; i < 3; i++)
+            {
+                Rect r = new Rect(x + i * (tw + 0.8f * U), y, tw, th);
+                GearTile(r, run.Eq((Slot)i), empty[i]);
+                if (Hit(r) && run.Eq((Slot)i) != null) { gearPopSlot = i; gearPopPack = -1; sfx.Play("click"); }
+            }
+            float px = x + 3f * (tw + 0.8f * U) + 3f * U;
+            for (int i = 0; i < GameInfo.PackSize; i++)
+            {
+                Rect r = new Rect(px + i * (tw + 0.8f * U), y, tw, th);
+                GearTile(r, i < run.pack.Count ? Db.Gear[run.pack[i]] : null, null);
+                if (i < run.pack.Count && Hit(r)) { gearPopPack = i; gearPopSlot = -1; sfx.Play("click"); }
+            }
+            y += th + 3f * U;
+
+            // shop
+            Txt(new Rect(x, y, w, 4.5f * U), "TRADER", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            y += 5f * U;
+            float sw = (w - 3f * 1.5f * U) / 4f;
+            float sh = sw * 1.45f;
+            for (int i = 0; i < 2; i++)
+            {
+                Rect r = new Rect(x + i * (sw + 1.5f * U), y, sw, sh);
+                if (i < run.shop.Count)
+                {
+                    var g = Db.Gear[run.shop[i]];
+                    GearTile(r, g, null, false, g.price + " gold");
+                    if (Hit(r)) { gearPopPack = -1; gearPopSlot = -1; shopPop = i; sfx.Play("click"); }
+                }
+                else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                Rect r = new Rect(x + (2 + i) * (sw + 1.5f * U), y, sw, sh);
+                if (i < run.shopCards.Count)
+                {
+                    var c = Db.Cards[run.shopCards[i]];
+                    Rect cr = new Rect(r.x, r.y, r.width, r.height - 4f * U);
+                    CardFace(cr, c, false);
+                    Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.6f * U), RunState.CardPrice(c) + " gold", 2.4f, GoldC, TextAnchor.MiddleCenter, fBold);
+                    if (Hit(r)) { shopCardPop = i; sfx.Play("click"); }
+                }
+                else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
+            }
+            y += sh + 2.5f * U;
+
+            float bw = (w - 1.5f * U) / 2f;
+            bool canRemove = !run.removedCard && run.gold >= RunState.RemovePrice && run.deck.Count > 8;
+            if (Button(new Rect(x, y, bw, 8f * U), run.removedCard ? "Card removed" : "Remove a card (" + RunState.RemovePrice + ")", Btn.Normal, canRemove, 2.8f)) { deckView = true; deckRemove = true; }
+            if (Button(new Rect(x + bw + 1.5f * U, y, bw, 8f * U), "View deck (" + run.deck.Count + ")", Btn.Normal, true, 2.8f)) { deckView = true; deckRemove = false; }
+            y += 10f * U;
+
+            float dy = Mathf.Max(y, p.yMax - 11f * U);
+            string next = run.floor + 1 == GameInfo.Floors ? "Descend to the final floor" : "Descend to floor " + (run.floor + 1);
+            if (Button(new Rect(x, dy, w, 9.5f * U), next, Btn.Primary, true, 3.8f)) Descend();
+
+            bool keep = blockBase;
+            blockBase = OverlayOpen;
+            if (shopPop >= 0) DrawShopPop();
+            if (shopCardPop >= 0) DrawShopCardPop();
+            blockBase = keep;
+        }
+
+        int shopPop = -1, shopCardPop = -1;
+
+        Rect Modal(float hU)
+        {
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
+            Rect r = new Rect(X0 + 8f * U, Screen.height * 0.5f - hU * U * 0.5f, CW - 16f * U, hU * U);
+            Panel(r);
+            return r;
+        }
+
+        void GearInfo(Rect m, GearDef g, ref float y)
+        {
+            var rc = Db.RarityColor(g.rarity);
+            GearTile(new Rect(m.x + m.width * 0.5f - 10f * U, y, 20f * U, 23f * U), g, null);
+            y += 25f * U;
+            Txt(new Rect(m.x, y, m.width, 5f * U), g.name.ToUpperInvariant(), 4f, rc, TextAnchor.MiddleCenter, fTitle);
+            y += 5.5f * U;
+            Txt(new Rect(m.x, y, m.width, 4f * U), g.rarity + " " + g.slot.ToString().ToLowerInvariant(), 2.7f, Dim, TextAnchor.MiddleCenter, fBold, false);
+            y += 4.5f * U;
+            string stats = Db.StatLine(g);
+            if (stats.Length > 0) { Txt(new Rect(m.x, y, m.width, 4.5f * U), stats, 3.2f, Ink, TextAnchor.MiddleCenter, fBold); y += 5f * U; }
+            Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 8f * U), g.text, 3f, Ink, TextAnchor.UpperCenter, fBody, false);
+            y += 8f * U;
+            var cur = run.Eq(g.slot);
+            if (cur != null && cur.id != g.id) { Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 4f * U), "Now wearing: " + cur.name + (Db.StatLine(cur).Length > 0 ? " (" + Db.StatLine(cur) + ")" : ""), 2.5f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 5f * U; }
+        }
+
+        void DrawShopPop()
+        {
+            if (shopPop >= run.shop.Count) { shopPop = -1; return; }
+            var g = Db.Gear[run.shop[shopPop]];
+            Rect m = Modal(72f);
+            float y = m.y + 3f * U;
+            GearInfo(m, g, ref y);
+            float bw = (m.width - 7f * U) / 2f;
+            float by = m.yMax - 11f * U;
+            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + g.price, Btn.Primary, run.gold >= g.price && run.pack.Count < GameInfo.PackSize, 3.4f)) { BuyGear(shopPop); shopPop = -1; }
+            if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Close", Btn.Normal)) shopPop = -1;
+            if (run.pack.Count >= GameInfo.PackSize) Txt(new Rect(m.x, by - 5f * U, m.width, 4f * U), "Backpack full: sell something first", 2.6f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
+        }
+
+        void DrawShopCardPop()
+        {
+            if (shopCardPop >= run.shopCards.Count) { shopCardPop = -1; return; }
+            var c = Db.Cards[run.shopCards[shopCardPop]];
+            Rect m = Modal(70f);
+            float cw = 30f * U;
+            CardFace(new Rect(m.x + (m.width - cw) * 0.5f, m.y + 3f * U, cw, 42f * U), c, false, 1f, true);
+            int price = RunState.CardPrice(c);
+            float bw = (m.width - 7f * U) / 2f;
+            float by = m.yMax - 11f * U;
+            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + price, Btn.Primary, run.gold >= price, 3.4f)) { BuyCard(shopCardPop); shopCardPop = -1; }
+            if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Close", Btn.Normal)) shopCardPop = -1;
+        }
+
+        void DrawGearPop()
+        {
+            GearDef g = gearPopPack >= 0 && gearPopPack < run.pack.Count ? Db.Gear[run.pack[gearPopPack]] : gearPopSlot >= 0 ? run.Eq((Slot)gearPopSlot) : null;
+            if (g == null) { gearPopPack = gearPopSlot = -1; return; }
+            Rect m = Modal(72f);
+            float y = m.y + 3f * U;
+            GearInfo(m, g, ref y);
+            float by = m.yMax - 11f * U;
+            float bw = (m.width - 8f * U) / 3f;
+            if (gearPopPack >= 0)
+            {
+                if (Button(new Rect(m.x + 2.5f * U, by, bw, 8.5f * U), "Equip", Btn.Primary, true, 3.4f)) { run.Equip(gearPopPack); sfx.Play("gear"); run.Save(); gearPopPack = -1; }
+                if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Sell " + g.price / 2, Btn.Normal, true, 3f)) { run.SellPack(gearPopPack); sfx.Play("coin"); run.Save(); gearPopPack = -1; }
+                if (Button(new Rect(m.x + 5.5f * U + bw * 2f, by, bw, 8.5f * U), "Close", Btn.Ghost)) gearPopPack = -1;
+            }
+            else
+            {
+                bool room = run.pack.Count < GameInfo.PackSize;
+                if (Button(new Rect(m.x + 2.5f * U, by, bw * 1.5f, 8.5f * U), "Unequip", Btn.Normal, room, 3.2f)) { run.Unequip((Slot)gearPopSlot); run.Save(); gearPopSlot = -1; }
+                if (Button(new Rect(m.x + 5.5f * U + bw * 1.5f, by, bw * 1.5f - 3f * U, 8.5f * U), "Close", Btn.Ghost)) gearPopSlot = -1;
+            }
+        }
+
+        // ---------------------------------------------------------------- deck
+        void DrawDeck()
+        {
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.015f, 0.03f, 0.94f));
+            var list = new List<string>(run.deck);
+            float y = Top + 3f * U;
+            Txt(new Rect(X0, y, CW, 7f * U), deckRemove ? "TAP A CARD TO REMOVE IT" : "YOUR DECK (" + list.Count + ")", 4.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 8f * U;
+            if (deckRemove) { Txt(new Rect(X0, y, CW, 4f * U), "Costs " + RunState.RemovePrice + " gold. Curses can be removed too.", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 5f * U; }
+            int cols = 5;
+            int rows = Mathf.CeilToInt(list.Count / (float)cols);
+            float availH = Screen.height - Bot - 14f * U - y;
+            float cw = (CW - 4f * U - (cols - 1) * 1.2f * U) / cols;
+            float ch = Mathf.Min(cw * 1.5f, availH / Mathf.Max(1, rows) - 1.2f * U);
+            cw = Mathf.Min(cw, ch / 1.5f);
+            float x0 = X0 + (CW - (cw * cols + 1.2f * U * (cols - 1))) * 0.5f;
+            for (int i = 0; i < list.Count; i++)
+            {
+                Rect r = new Rect(x0 + (i % cols) * (cw + 1.2f * U), y + (i / cols) * (ch + 1.2f * U), cw, ch);
+                CardFace(r, Db.Cards[list[i]], false);
+                if (deckRemove && Hit(r)) { RemoveCard(i); return; }
+            }
+            if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Close", Btn.Normal)) { deckView = false; deckRemove = false; }
+        }
+
+        // ---------------------------------------------------------------- end
+        void DrawEnd()
+        {
+            float y = Top + 8f * U;
+            Txt(new Rect(X0, y, CW, 12f * U), endWon ? "VICTORY" : "YOUR HERO HAS FALLEN", endWon ? 9f : 6f, endWon ? GoldC : Pal.H("E86A5A"), TextAnchor.MiddleCenter, fTitle);
+            y += 13f * U;
+            string sub = endWon ? "The Lich King is no more. The Crypt is yours." : "Floor " + endFloor + (string.IsNullOrEmpty(endKiller) ? "" : (endKiller == "Abandoned" ? "  ·  abandoned" : "  ·  slain by " + endKiller));
+            Txt(new Rect(X0, y, CW, 6f * U), sub, 3.4f, Ink, TextAnchor.MiddleCenter, fBold);
+            float py = Screen.height - Bot - 50f * U;
+            Rect p = new Rect(X0 + 6f * U, py, CW - 12f * U, 46f * U);
+            Panel(p);
+            Ico(new Rect(p.x + p.width * 0.5f - 5f * U, p.y + 2f * U, 10f * U, 10f * U), "soul", Color.white);
+            Txt(new Rect(p.x, p.y + 12f * U, p.width, 6f * U), "+" + endSouls + " souls", 5f, Pal.H("8AE0FF"), TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(p.x, p.y + 18.5f * U, p.width, 4f * U), "You have " + meta.souls + " souls to spend on unlocks", 2.8f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            float bw = (p.width - 7f * U) / 2f;
+            if (Button(new Rect(p.x + 3f * U, p.y + 25f * U, bw, 8.5f * U), "Unlocks", Btn.Normal)) { scr = Scr.Unlocks; ShowTitleScene(); }
+            if (Button(new Rect(p.x + 4f * U + bw, p.y + 25f * U, bw, 8.5f * U), "Play again", Btn.Primary, true, 3.4f)) { ShowTitle(); scr = Scr.Heroes; }
+            if (Button(new Rect(p.x + p.width * 0.25f, p.y + 35.5f * U, p.width * 0.5f, 7.5f * U), "Title screen", Btn.Ghost)) ShowTitle();
+        }
+
+        void ShowTitleScene() { if (board == null || run != null) { var s = scr; ShowTitle(); scr = s; } }
+
+        // ---------------------------------------------------------------- title
+        void DrawTitle()
+        {
+            float y = Top + 6f * U;
+            Txt(new Rect(X0, y, CW, 12f * U), "DUNGEON", 10.5f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(X0, y + 10f * U, CW, 12f * U), "DRAFT", 10.5f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(X0 + 6f * U, y + 22f * U, CW - 12f * U, 5f * U), GameInfo.Tagline, 3.2f, Ink, TextAnchor.MiddleCenter, fBody);
+
+            float by = Screen.height - Bot - 58f * U;
+            float bx = X0 + 14f * U, bw = CW - 28f * U;
+            bool has = RunState.Exists;
+            if (has)
+            {
+                if (Button(new Rect(bx, by, bw, 10f * U), "Continue run", Btn.Primary, true, 4f)) ContinueRun();
+                by += 12f * U;
+                if (Button(new Rect(bx, by, bw, 9f * U), "New run", Btn.Normal, true, 3.8f)) { newRunConfirm = true; }
+            }
+            else
+            {
+                if (Button(new Rect(bx, by, bw, 10f * U), "New run", Btn.Primary, true, 4f)) scr = Scr.Heroes;
+                by += 12f * U;
+                if (Button(new Rect(bx, by, bw, 9f * U), "How to play", Btn.Normal, true, 3.8f)) { help = true; helpPage = 0; }
+            }
+            by += 11f * U;
+            if (Button(new Rect(bx, by, bw, 9f * U), "Unlocks   ·   " + meta.souls + " souls", Btn.Normal, true, 3.6f)) { scr = Scr.Unlocks; listScroll = 0f; }
+            by += 11f * U;
+            float hw = (bw - 2f * U) / 2f;
+            if (Button(new Rect(bx, by, hw, 8f * U), meta.sound ? "Sound on" : "Sound off", Btn.Ghost, true, 3f)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
+            if (has) { if (Button(new Rect(bx + hw + 2f * U, by, hw, 8f * U), "How to play", Btn.Ghost, true, 3f)) { help = true; helpPage = 0; } }
+            else if (Button(new Rect(bx + hw + 2f * U, by, hw, 8f * U), meta.fast ? "Walk: fast" : "Walk: normal", Btn.Ghost, true, 3f)) { meta.fast = !meta.fast; walkSpeed = meta.fast ? 2f : 1f; meta.Save(); }
+            by += 10f * U;
+            string rec = meta.runs > 0 ? "Runs " + meta.runs + "   ·   Best floor " + meta.bestFloor + "   ·   Wins " + meta.wins : "Beta " + Application.version;
+            Txt(new Rect(X0, by, CW, 4f * U), rec, 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false);
+
+            if (newRunConfirm)
+            {
+                blockBase = OverlayOpen;
+                Rect m = Modal(40f);
+                Txt(new Rect(m.x + 4f * U, m.y + 3f * U, m.width - 8f * U, 18f * U), "Start a new run? Your current run ends and you keep the souls it earned.", 3.4f, Ink, TextAnchor.MiddleCenter, fBold);
+                float bw2 = (m.width - 7f * U) / 2f;
+                if (Button(new Rect(m.x + 3f * U, m.yMax - 12f * U, bw2, 9f * U), "New run", Btn.Danger)) { var r = RunState.Load(); if (r != null) { meta.souls += r.souls; meta.totalSouls += r.souls; meta.Save(); } RunState.Clear(); newRunConfirm = false; scr = Scr.Heroes; }
+                if (Button(new Rect(m.x + 4f * U + bw2, m.yMax - 12f * U, bw2, 9f * U), "Cancel", Btn.Normal)) newRunConfirm = false;
+            }
+        }
+
+        bool newRunConfirm;
+
+        // ---------------------------------------------------------------- heroes
+        void DrawHeroes()
+        {
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.55f));
+            float y = Top + 4f * U;
+            Txt(new Rect(X0, y, CW, 8f * U), "CHOOSE YOUR HERO", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 10f * U;
+            float avail = Screen.height - Bot - 14f * U - y;
+            float h = Mathf.Min(40f * U, avail / Db.Heroes.Count - 2f * U);
+            foreach (var hd in Db.Heroes)
+            {
+                bool ok = meta.HeroAvailable(hd);
+                Rect r = new Rect(X0 + 4f * U, y, CW - 8f * U, h);
+                Panel(r, ok ? 1f : 0.7f);
+                float x = r.x + 3f * U;
+                Txt(new Rect(x, r.y + 1.5f * U, r.width - 6f * U, 6f * U), hd.name.ToUpperInvariant(), 4.2f, ok ? GoldC : Dim, TextAnchor.MiddleLeft, fTitle);
+                Txt(new Rect(x, r.y + 7.5f * U, r.width - 6f * U, 8f * U), hd.text, 2.9f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
+                float sy = r.y + Mathf.Min(16f * U, h - 12f * U);
+                StatChip(new Rect(x, sy, 13f * U, 5f * U), "heart", hd.hp + (meta.Has("perk:hp") ? 5 : 0));
+                StatChip(new Rect(x + 14f * U, sy, 11f * U, 5f * U), "atk", hd.atk);
+                StatChip(new Rect(x + 26f * U, sy, 11f * U, 5f * U), "def", hd.def);
+                StatChip(new Rect(x + 38f * U, sy, 11f * U, 5f * U), "spd", hd.spd);
+                float gx = r.xMax - 3f * U;
+                foreach (var gid in hd.gear)
+                {
+                    if (string.IsNullOrEmpty(gid)) continue;
+                    gx -= 8f * U;
+                    Ico(new Rect(gx, sy - 1f * U, 7f * U, 7f * U), gid, Color.white);
+                }
+                if (!ok)
+                {
+                    Txt(new Rect(x, r.yMax - 7f * U, r.width - 6f * U, 5f * U), "Locked: unlock for " + hd.unlock + " souls in Unlocks", 2.8f, Pal.H("FF9A7A"), TextAnchor.MiddleLeft, fBold, false);
+                }
+                else if (Hit(r)) { sfx.Play("door"); StartRun(hd); return; }
+                y += h + 2f * U;
+            }
+            if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Back", Btn.Normal)) scr = Scr.Title;
+        }
+
+        // ---------------------------------------------------------------- unlocks
+        void DrawUnlocks()
+        {
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
+            float y = Top + 4f * U;
+            Txt(new Rect(X0, y, CW, 8f * U), "UNLOCKS", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 8f * U;
+            Ico(new Rect(X0 + CW * 0.5f - 13f * U, y + 0.5f * U, 5f * U, 5f * U), "soul", Color.white);
+            Txt(new Rect(X0 + CW * 0.5f - 7f * U, y, 30f * U, 6f * U), meta.souls + " souls", 3.8f, Pal.H("8AE0FF"), TextAnchor.MiddleLeft, fBold);
+            y += 8f * U;
+
+            Rect list = new Rect(X0 + 3f * U, y, CW - 6f * U, Screen.height - Bot - 14f * U - y);
+            float rowH = 12.5f * U;
+            float content = Db.Unlocks.Count * (rowH + 1.2f * U);
+            float maxScroll = Mathf.Max(0f, content - list.height);
+            HandleListDrag(list, maxScroll);
+            GUI.BeginGroup(list);
+            float ry = -listScroll;
+            foreach (var u in Db.Unlocks)
+            {
+                Rect r = new Rect(0, ry, list.width, rowH);
+                ry += rowH + 1.2f * U;
+                if (r.yMax < 0 || r.y > list.height) continue;
+                bool owned = meta.Has(u.id);
+                Panel(r, owned ? 0.6f : 1f);
+                Txt(new Rect(r.x + 3f * U, r.y + 1f * U, r.width * 0.62f, 5f * U), u.name, 3.4f, owned ? Dim : Ink, TextAnchor.MiddleLeft, fBold);
+                Txt(new Rect(r.x + 3f * U, r.y + 6f * U, r.width * 0.64f, 5.5f * U), u.text, 2.6f, Dim, TextAnchor.UpperLeft, fBody, false);
+                Rect b = new Rect(r.xMax - 25f * U, r.y + 2.5f * U, 22f * U, rowH - 5f * U);
+                if (owned) Txt(b, "Unlocked", 3f, Green, TextAnchor.MiddleCenter, fBold);
+                else if (Button(b, u.cost + " souls", meta.souls >= u.cost ? Btn.Primary : Btn.Normal, meta.souls >= u.cost, 3.2f))
+                {
+                    meta.souls -= u.cost;
+                    meta.unlocks.Add(u.id);
+                    meta.Save();
+                    sfx.Play("level");
+                    Toast("Unlocked: " + u.name);
+                }
+            }
+            GUI.EndGroup();
+            if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Back", Btn.Normal)) scr = Scr.Title;
+        }
+
+        void HandleListDrag(Rect area, float maxScroll)
+        {
+            var e = Event.current;
+            if (e.type == EventType.MouseDown && area.Contains(e.mousePosition)) { listPress = e.mousePosition; listDrag = 0f; listDragging = false; }
+            if (e.type == EventType.MouseDrag && area.Contains(listPress))
+            {
+                listDrag += Mathf.Abs(e.delta.y);
+                if (listDrag > 2f * U) listDragging = true;
+                if (listDragging) { listScroll = Mathf.Clamp(listScroll - e.delta.y, 0f, maxScroll); e.Use(); }
+            }
+            if (e.type == EventType.MouseUp) { if (listDragging) e.Use(); listDragging = false; listPress = new Vector2(-9999, -9999); }
+            if (e.type == EventType.ScrollWheel) listScroll = Mathf.Clamp(listScroll + e.delta.y * 3f * U, 0f, maxScroll);
+            listScroll = Mathf.Clamp(listScroll, 0f, maxScroll);
+        }
+
+        // ---------------------------------------------------------------- menus
+        void DrawSettings()
+        {
+            Rect m = Modal(run != null ? 72f : 50f);
+            float y = m.y + 3f * U;
+            Txt(new Rect(m.x, y, m.width, 7f * U), "MENU", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 9f * U;
+            float x = m.x + 5f * U, w = m.width - 10f * U;
+            if (Button(new Rect(x, y, w, 8.5f * U), meta.sound ? "Sound: on" : "Sound: off", Btn.Normal)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
+            y += 10f * U;
+            if (Button(new Rect(x, y, w, 8.5f * U), meta.fast ? "Walk speed: fast" : "Walk speed: normal", Btn.Normal)) { meta.fast = !meta.fast; walkSpeed = meta.fast ? 2f : 1f; meta.Save(); }
+            y += 10f * U;
+            if (Button(new Rect(x, y, w, 8.5f * U), "How to play", Btn.Normal)) { settings = false; help = true; helpPage = 0; }
+            y += 10f * U;
+            if (run != null && scr != Scr.Walk)
+            {
+                if (Button(new Rect(x, y, w, 8.5f * U), "Save and exit to title", Btn.Normal)) { run.Save(); settings = false; ShowTitle(); return; }
+                y += 10f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Abandon run", Btn.Danger)) { settings = false; confirmQuit = true; }
+                y += 10f * U;
+            }
+            if (Button(new Rect(x, m.yMax - 11f * U, w, 8.5f * U), "Close", Btn.Ghost)) settings = false;
+        }
+
+        void DrawMenu()
+        {
+            Rect m = Modal(44f);
+            Txt(new Rect(m.x + 4f * U, m.y + 3f * U, m.width - 8f * U, 8f * U), "ABANDON THIS RUN?", 4.2f, Pal.H("FF8A6A"), TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(m.x + 4f * U, m.y + 12f * U, m.width - 8f * U, 12f * U), "You keep the souls earned so far. To keep playing later instead, use Save and exit in the menu.", 3f, Ink, TextAnchor.MiddleCenter, fBody);
+            float bw = (m.width - 7f * U) / 2f;
+            if (Button(new Rect(m.x + 3f * U, m.yMax - 12f * U, bw, 9f * U), "Abandon", Btn.Danger)) { AbandonRun(); return; }
+            if (Button(new Rect(m.x + 4f * U + bw, m.yMax - 12f * U, bw, 9f * U), "Keep playing", Btn.Normal)) confirmQuit = false;
+        }
+
+        static readonly string[][] HelpPages =
+        {
+            new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Tap a card, then a glowing spot on the grid (or drag it there). Every room must touch the entrance or another room.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
+            new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, fighting, looting and healing. At every fork they choose by personality: the Greedy Rogue goes for treasure, the Cleric for healing, the Barbarian for the biggest fight.\n\nThe gold arrows show the exact route before you press GO." },
+            new[] { "COMBOS AND DANGER", "Rooms side by side can combo: spikes hurt the monsters next to them, a Library makes undead drop spell scrolls, two of the same monster make a Nest with a bigger fight and better loot.\n\nEvery card adds danger. Build past the floor's danger target for bonus gold and souls." },
+            new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear: a weapon, armour and a trinket. Equip it at camp between floors, where you can also rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
+        };
+
+        void DrawHelp()
+        {
+            Rect m = Modal(92f);
+            var page = HelpPages[Mathf.Clamp(helpPage, 0, HelpPages.Length - 1)];
+            Txt(new Rect(m.x, m.y + 3f * U, m.width, 8f * U), page[0], 4.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(m.x + 5f * U, m.y + 14f * U, m.width - 10f * U, 60f * U), page[1], 3.3f, Ink, TextAnchor.UpperLeft, fBody);
+            Txt(new Rect(m.x, m.yMax - 18f * U, m.width, 4f * U), (helpPage + 1) + " / " + HelpPages.Length, 2.8f, Dim, TextAnchor.MiddleCenter, fBold, false);
+            float bw = (m.width - 7f * U) / 2f;
+            bool last = helpPage >= HelpPages.Length - 1;
+            if (Button(new Rect(m.x + 3f * U, m.yMax - 12f * U, bw, 9f * U), helpPage == 0 ? "Close" : "Back", Btn.Normal))
+            {
+                if (helpPage == 0) { help = false; meta.seenHelp = true; meta.Save(); }
+                else helpPage--;
+            }
+            if (Button(new Rect(m.x + 4f * U + bw, m.yMax - 12f * U, bw, 9f * U), last ? "Let's go" : "Next", Btn.Primary))
+            {
+                if (last) { help = false; meta.seenHelp = true; meta.Save(); }
+                else helpPage++;
+            }
+        }
+    }
+}

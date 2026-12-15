@@ -154,6 +154,29 @@ namespace DungeonDraft.EditorTools
             if (report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);
         }
 
+        /// <summary>CI screenshot tour: a small Linux desktop build that the workflow runs under a virtual screen with -ddshots.</summary>
+        public static void BuildLinux()
+        {
+            Configure();
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 540;
+            PlayerSettings.defaultScreenHeight = 1170;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.runInBackground = true;
+            string path = Arg("-customBuildPath") ?? "Builds/Linux/DungeonDraft";
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = path,
+                target = BuildTarget.StandaloneLinux64,
+                options = BuildOptions.None,
+            });
+            Debug.Log("[DungeonDraft] Linux build " + report.summary.result + " -> " + path);
+            if (report.summary.result != BuildResult.Succeeded) EditorApplication.Exit(1);
+        }
+
         static string Arg(string name)
         {
             var a = Environment.GetCommandLineArgs();
