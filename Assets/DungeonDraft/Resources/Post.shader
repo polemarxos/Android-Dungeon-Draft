@@ -1,13 +1,16 @@
-// Post-processing: bloom (bright pass + blur), ACES-style tone mapping, saturation/contrast, vignette.
+// Post-processing: depth of field (follow camera), bloom (bright pass + blur), ACES-style tone mapping,
+// saturation/contrast, vignette.
 Shader "Hidden/DungeonDraft/Post"
 {
-    Properties { _MainTex ("", 2D) = "white" {} _Bloom ("", 2D) = "black" {} }
+    Properties { _MainTex ("", 2D) = "white" {} _Bloom ("", 2D) = "black" {} _Blur ("", 2D) = "black" {} }
     CGINCLUDE
     #include "UnityCG.cginc"
     sampler2D _MainTex; float4 _MainTex_TexelSize;
-    sampler2D _Bloom;
+    sampler2D _Bloom, _Blur;
+    UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
     half _Threshold, _BloomAmt, _Exposure, _Sat, _Contrast, _Vig;
     half4 _Tint;
+    float _Focus, _FocusRange, _FocusFall, _DofAmt;
 
     half3 Tap4 (float2 uv, float k)
     {
@@ -26,6 +29,16 @@ Shader "Hidden/DungeonDraft/Post"
         return half4(c * k, 1);
     }
     half4 fragBlur (v2f_img i) : SV_Target { return half4(Tap4(i.uv, 1.5), 1); }
+    half4 fragDown (v2f_img i) : SV_Target { return half4(Tap4(i.uv, 1.0), 1); }
+    // depth of field: blend toward a blurred copy by distance from the focus plane
+    half4 fragDof (v2f_img i) : SV_Target
+    {
+        half3 sharp = tex2D(_MainTex, i.uv).rgb;
+        half3 blur = tex2D(_Blur, i.uv).rgb;
+        float d = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, i.uv));
+        half coc = saturate((abs(d - _Focus) - _FocusRange) / _FocusFall) * _DofAmt;
+        return half4(lerp(sharp, blur, coc), 1);
+    }
     // filmic shoulder that keeps colour: linear up to ~0.7, then rolls off toward 1
     half3 ACES (half3 x)
     {
@@ -60,6 +73,14 @@ Shader "Hidden/DungeonDraft/Post"
         Pass { CGPROGRAM
             #pragma vertex vert_img
             #pragma fragment fragComp
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment fragDown
+            ENDCG }
+        Pass { CGPROGRAM
+            #pragma vertex vert_img
+            #pragma fragment fragDof
             ENDCG }
     }
 }

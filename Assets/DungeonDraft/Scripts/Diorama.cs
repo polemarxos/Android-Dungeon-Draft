@@ -58,6 +58,57 @@ namespace DungeonDraft
 
         public void Cheer() { if (rig != null && !Dead) Clip(rig.cheer, 1.6f); }
 
+        // ---- richer animation: one-shot actions, short sequences, idle wandering
+        readonly List<(string clip, float hold)> seq = new List<(string, float)>();
+        public bool wander;               // monsters pace around their room until a fight starts
+        Vector3 wanderHome; float wanderT = -1f;
+        Vector3 knockDir; float knockT = 1f;
+
+        public bool Can(string clip) => rig != null && rig.Has(clip);
+
+        /// <summary>Play a clip once (if this model has it) and hold it for up to <paramref name="hold"/> seconds.</summary>
+        public bool Act(string clip, float hold)
+        {
+            if (!Can(clip) || Dead) return false;
+            seq.Clear();
+            Clip(clip, hold);
+            return true;
+        }
+
+        /// <summary>Several clips in a row, e.g. sit down, sit, stand up.</summary>
+        public bool Sequence(params (string clip, float hold)[] steps)
+        {
+            if (rig == null || Dead) return false;
+            seq.Clear();
+            foreach (var st in steps) if (rig.Has(st.clip)) seq.Add(st);
+            if (seq.Count == 0) return false;
+            var first = seq[0]; seq.RemoveAt(0);
+            rig.anim.CrossFade(first.clip, 0.12f);
+            busy = first.hold; loopClip = null;
+            return true;
+        }
+
+        public void HitFlash(Color c) { hitT = 0f; hitCol = c; }
+        public void Knock(Vector3 from) { knockDir = from; knockDir.y = 0; knockDir = knockDir.sqrMagnitude > 0.0001f ? knockDir.normalized : Vector3.zero; knockT = 0f; }
+
+        public void StartWander() { wander = true; wanderHome = home; wanderT = Random.Range(0.5f, 3f); }
+
+        void Wander(float dt)
+        {
+            if (!wander || rig == null || Dead || moveT < 1f || busy > 0f) return;
+            wanderT -= dt;
+            if (wanderT > 0f) return;
+            wanderT = Random.Range(2.2f, 5f);
+            if (Random.value < 0.25f && rig.Has(rig.taunt)) { Clip(rig.taunt, 1.2f); return; }
+            var off = new Vector3(Random.Range(-0.12f, 0.12f), 0f, Random.Range(-0.1f, 0.1f));
+            var dest = wanderHome + off;
+            Face(dest - transform.localPosition);
+            MoveTo(dest, (dest - transform.localPosition).magnitude / 0.18f + 0.3f);
+        }
+
+        /// <summary>Stop pacing and go back to the spot the room put us on.</summary>
+        public void StopWander() { if (!wander) return; wander = false; if ((transform.localPosition - wanderHome).sqrMagnitude > 0.0004f) MoveTo(wanderHome, 0.25f); }
+
         public static Actor Make(Mesh mesh, Material mat, Vector3 pos, float yaw, Transform parent, float scale = 1f)
         {
             var go = new GameObject("actor");
@@ -92,13 +143,22 @@ namespace DungeonDraft
 
         public void Place(Vector3 p) { home = from = to = p; moveT = 1f; transform.localPosition = p; }
         public void Face(Vector3 dir) { if (dir.sqrMagnitude > 0.0001f) yawTarget = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg; }
-        public void Lunge(Vector3 dir) { lungeDir = dir.normalized; lungeT = 0f; Face(dir); if (rig != null) Clip(rig.attack, 0.7f); }
-        public void Hit(Color c) { hitT = 0f; hitCol = c; if (rig != null && !Dead && busy <= 0.05f) Clip(rig.hit, 0.45f); }
+        public void Lunge(Vector3 dir) { lungeDir = dir.normalized; lungeT = 0f; Face(dir); seq.Clear(); if (rig != null) Clip(rig.Pick(rig.attacks, rig.attack), 0.7f); }
+        public void Hit(Color c) => Hit(c, false);
+        /// <summary>Flash and flinch; a light hit (blocked by armour) plays a block instead.</summary>
+        public void Hit(Color c, bool light)
+        {
+            hitT = 0f; hitCol = c;
+            if (rig == null || Dead || (busy > 0.05f && seq.Count == 0)) return;
+            seq.Clear();
+            Clip(light && rig.Has(rig.block) ? rig.block : rig.Pick(rig.hits, rig.hit), 0.45f);
+        }
         public void Die()
         {
             if (dieT >= 0f) return;
             dieT = 0f;
-            if (rig != null && rig.Has(rig.death)) { rig.anim.CrossFade(rig.death, 0.08f); busy = 99f; loopClip = null; }
+            seq.Clear(); wander = false;
+            if (rig != null && rig.Has(rig.death)) { rig.anim.CrossFade(rig.Pick(rig.deaths, rig.death), 0.08f); busy = 99f; loopClip = null; }
         }
         public void Spawn()
         {
@@ -124,6 +184,11 @@ namespace DungeonDraft
                 lungeT = Mathf.Min(1f, lungeT + dt / (rig != null ? 0.4f : 0.28f));
                 p += lungeDir * Mathf.Sin(lungeT * Mathf.PI) * (rig != null ? 0.08f : 0.14f);
             }
+            if (knockT < 1f)
+            {
+                knockT = Mathf.Min(1f, knockT + dt / 0.3f);
+                p += knockDir * Mathf.Sin(knockT * Mathf.PI) * 0.06f;
+            }
             if (floating) p.y += 0.05f + Mathf.Sin(bob * 0.7f) * 0.025f;
             float sc = baseScale * (rig != null ? 1f : 1f + Mathf.Sin(bob) * 0.015f);
             if (rig != null)
@@ -132,6 +197,13 @@ namespace DungeonDraft
                 if (dieT < 0f)
                 {
                     busy -= dt;
+                    if (busy <= 0f && seq.Count > 0)
+                    {
+                        var st = seq[0]; seq.RemoveAt(0);
+                        rig.anim.CrossFade(st.clip, 0.15f);
+                        busy = st.hold; loopClip = null;
+                    }
+                    Wander(dt);
                     if (busy <= 0f)
                     {
                         string want = moving ? rig.walk : rig.idle;
@@ -196,6 +268,43 @@ namespace DungeonDraft
         public Material lit, glow;
         Light moon;
         PostFX post;
+        ReflectionProbe probe;
+        float probeDirty = -1f;   // seconds until the reflections are re-rendered (after the board changes)
+
+        public void RefreshReflections() { if (probe != null) probeDirty = 0.6f; }
+
+        /// <summary>Soft beams of light falling from cracks in the ceiling (additive, no lighting cost).</summary>
+        void LightShafts(Transform parent)
+        {
+            var mb = new MB();
+            void Beam(Vector3 top, Vector3 bottom, float w0, float w1, Color c)
+            {
+                var axis = (bottom - top).normalized;
+                foreach (var side in new[] { Vector3.right, Vector3.forward })
+                {
+                    var s = Vector3.Cross(axis, side).normalized;
+                    if (s.sqrMagnitude < 0.01f) s = side;
+                    var ct = new Color(c.r, c.g, c.b, c.a);
+                    var cb = new Color(c.r, c.g, c.b, 0f);
+                    // two halves so the beam fades out toward its edges
+                    mb.QuadC(top, top + s * w0, bottom + s * w1, bottom, ct, Color.clear, Color.clear, cb);
+                    mb.QuadC(top, top - s * w0, bottom - s * w1, bottom, ct, Color.clear, Color.clear, cb);
+                }
+            }
+            var warm = new Color(1f, 0.8f, 0.55f, 0.075f);
+            var cold = new Color(0.55f, 0.7f, 1f, 0.06f);
+            Beam(new Vector3(-1.2f, 3.2f, 4.6f), new Vector3(-0.6f, 0f, 3.2f), 0.12f, 0.45f, cold);
+            Beam(new Vector3(1.4f, 3.2f, 2.6f), new Vector3(0.7f, 0f, 1.6f), 0.1f, 0.4f, warm);
+            Beam(new Vector3(-0.4f, 3.2f, 1.2f), new Vector3(-0.1f, 0f, 0.1f), 0.08f, 0.35f, warm);
+            Beam(new Vector3(0.6f, 3.2f, 5.6f), new Vector3(0.1f, 0f, 4.4f), 0.1f, 0.4f, cold);
+            var go = new GameObject("light shafts");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mb.ToMesh("shafts");
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = glow;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
 
         /// <summary>High: HDR + bloom/grade, soft shadows, more lights and particles. Low: plain render for weak phones.</summary>
         public void ApplyQuality()
@@ -208,6 +317,7 @@ namespace DungeonDraft
             QualitySettings.pixelLightCount = hi ? 6 : 2;
             QualitySettings.antiAliasing = hi ? 4 : 0;
             QualitySettings.skinWeights = hi ? SkinWeights.FourBones : SkinWeights.TwoBones;
+            QualitySettings.realtimeReflectionProbes = hi;
             if (cam != null)
             {
                 cam.allowHDR = hi;
@@ -353,6 +463,27 @@ namespace DungeonDraft
                 foreach (var l in kk.lights) AddLight(kg.transform, l.pos, l.col, l.range, l.intensity, l.flicker);
                 foreach (var f in kk.fx) Fx.Attach(kg.transform, f.pos, f.kind);
                 Fx.Dust(envRoot);
+                Bat.Spawn(envRoot, lit, Fx.High ? 5 : 2);
+                if (Fx.High)
+                {
+                    LightShafts(envRoot);
+                    Fx.Mist(envRoot);
+                    var probeGo = new GameObject("reflections");
+                    probeGo.transform.SetParent(envRoot, false);
+                    probeGo.transform.localPosition = new Vector3(0, 0.6f, 2f);
+                    probe = probeGo.AddComponent<ReflectionProbe>();
+                    probe.mode = ReflectionProbeMode.Realtime;
+                    probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+                    probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.AllFacesAtOnce;
+                    probe.resolution = 64;
+                    probe.size = new Vector3(5f, 2.5f, 7f);
+                    probe.boxProjection = true;
+                    probe.cullingMask = ~(1 << 30);
+                    probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+                    probe.backgroundColor = Pal.H("0B0910");
+                    probe.intensity = 0.9f;
+                    probeDirty = 0.5f;
+                }
             }
             for (int i = 0; i < 40; i++)
             {
@@ -411,6 +542,8 @@ namespace DungeonDraft
         {
             if (Mathf.Approximately(fitW, Screen.width) && Mathf.Approximately(fitH, Screen.height) && Mathf.Approximately(fitTop, top) && Mathf.Approximately(fitBottom, bottom)) return;
             fitW = Screen.width; fitH = Screen.height; fitTop = top; fitBottom = bottom;
+            var keepPos = cam.transform.position; var keepRot = cam.transform.rotation; float keepFov = cam.fieldOfView;
+            cam.fieldOfView = 32f;
             var rot = Quaternion.Euler(56f, 0f, 0f);
             cam.transform.rotation = rot;
             Vector3 target = new Vector3(0, 0, 2f);
@@ -439,16 +572,156 @@ namespace DungeonDraft
                 shift += rot * Vector3.up * dy * frustumH * 0.8f;
             }
             camBase = cam.transform.position;
+            camBaseRot = rot;
+            if (camMode != CamMode.Board || blend < 1f) { cam.transform.position = keepPos; cam.transform.rotation = keepRot; cam.fieldOfView = keepFov; }
+            if (camMode == CamMode.Board && blend >= 1f) { camPos = camBase; camRot = rot; }
         }
+
+        // ---------------------------------------------------------------- cinematic camera (walk phase)
+        public enum CamMode { Board, Follow, Fight }
+        public CamMode camMode = CamMode.Board;
+        public bool cinematic = true;      // menu setting: follow cam during the walk, or keep the board view
+        Quaternion camBaseRot = Quaternion.Euler(56f, 0, 0);
+        Vector3 camPos, camVel;
+        Quaternion camRot = Quaternion.Euler(56f, 0, 0);
+        float camFov = 32f, blend = 1f;
+        float headingYaw;                  // smoothed travel direction of the hero
+        Vector3 lastHeroPos;
+        Vector3 fightMid, fightAxis;
+        float fightSide = 1f, fightBoss;
+        float punch;                       // short zoom-in on a big hit or a kill
+        float followBlend;
+        public float slowmo = 1f;          // 1 = normal speed; dips on killing blows
+        float slowT;
+
+        /// <summary>Start following the hero for the walk (no-op when the player prefers the board view).</summary>
+        public void BeginFollow()
+        {
+            if (!cinematic || hero == null) return;
+            camMode = CamMode.Follow;
+            headingYaw = 0f;
+            lastHeroPos = hero.transform.position;
+            blend = 0f;
+        }
+
+        /// <summary>Swing to a side-on view of the fight between the hero and these foes.</summary>
+        public void FightFocus(List<Actor> foes, bool boss)
+        {
+            if (camMode == CamMode.Board || hero == null) return;
+            Vector3 c = Vector3.zero; int n = 0;
+            foreach (var f in foes) if (f != null) { c += f.transform.position; n++; }
+            if (n == 0) return;
+            c /= n;
+            var h = hero.transform.position;
+            fightMid = (h + c) * 0.5f;
+            fightAxis = c - h; fightAxis.y = 0;
+            if (fightAxis.sqrMagnitude < 0.0001f) fightAxis = Vector3.forward;
+            fightAxis.Normalize();
+            // stay on whichever side the camera is already on, preferring the side facing the player (south)
+            var side = Vector3.Cross(Vector3.up, fightAxis);
+            fightSide = Vector3.Dot(side, cam.transform.position - fightMid) >= 0f ? 1f : -1f;
+            if (Mathf.Abs(fightAxis.x) > 0.7f) fightSide = Vector3.Dot(side, Vector3.back) >= 0f ? 1f : -1f;
+            fightBoss = boss ? 1f : 0f;
+            camMode = CamMode.Fight;
+        }
+
+        public void EndFight() { if (camMode == CamMode.Fight) camMode = CamMode.Follow; }
+
+        /// <summary>Back to the whole-board view (end of the walk, skip, or menu).</summary>
+        public void ToBoard()
+        {
+            if (camMode == CamMode.Board) return;
+            camMode = CamMode.Board;
+            punch = 0f;
+            slowmo = 1f; slowT = 0f;
+        }
+
+        /// <summary>A beat of emphasis: zoom in a little and (optionally) slow time for a moment.</summary>
+        public void Punch(float amount, float slow)
+        {
+            if (camMode == CamMode.Board) { shake = Mathf.Max(shake, amount * 0.6f); return; }
+            punch = Mathf.Max(punch, amount);
+            if (slow > 0f) { slowT = slow; slowmo = 0.3f; }
+        }
+
+        void UpdateCamera(float dt)
+        {
+            if (cam == null || camBase == Vector3.zero) return;
+            if (slowT > 0f) { slowT -= dt; if (slowT <= 0f) slowmo = 1f; }
+            else slowmo = Mathf.MoveTowards(slowmo, 1f, dt * 3f);
+            punch = Mathf.MoveTowards(punch, 0f, dt * 1.6f);
+
+            Vector3 wantPos; Quaternion wantRot; float wantFov;
+            if (camMode == CamMode.Board || hero == null || !hero.gameObject.activeInHierarchy)
+            {
+                wantPos = camBase; wantRot = camBaseRot; wantFov = 32f;
+            }
+            else
+            {
+                var h = hero.transform.position;
+                var mv = h - lastHeroPos; mv.y = 0;
+                lastHeroPos = h;
+                if (mv.sqrMagnitude > 0.000004f)
+                {
+                    float y = Mathf.Atan2(mv.x, mv.z) * Mathf.Rad2Deg;
+                    // never look back at the player: keep the chase within 70 deg of "up the board"
+                    y = Mathf.Clamp(Mathf.DeltaAngle(0f, y), -70f, 70f);
+                    headingYaw = Mathf.LerpAngle(headingYaw, y, 1f - Mathf.Exp(-dt * 1.6f));
+                }
+                if (camMode == CamMode.Fight)
+                {
+                    var side = Vector3.Cross(Vector3.up, fightAxis) * fightSide;
+                    float d = 1.05f + fightBoss * 0.45f - punch * 0.35f;
+                    // three-quarter view: mostly from the side, a little from behind the hero
+                    wantPos = fightMid + (side * 0.85f - fightAxis * 0.5f).normalized * d + Vector3.up * (0.62f + fightBoss * 0.3f);
+                    var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f);
+                    wantRot = Quaternion.LookRotation(look - wantPos);
+                    wantFov = 44f - punch * 8f;
+                }
+                else
+                {
+                    var fwd = Quaternion.Euler(0, headingYaw, 0) * Vector3.forward;
+                    wantPos = h - fwd * (1.15f - punch * 0.3f) + Vector3.up * 0.95f;
+                    var look = h + fwd * 0.75f + Vector3.up * 0.12f;
+                    wantRot = Quaternion.LookRotation(look - wantPos);
+                    wantFov = 50f - punch * 8f;
+                }
+            }
+            blend = Mathf.Min(1f, blend + dt * 0.9f);
+            float k = 1f - Mathf.Exp(-dt * (camMode == CamMode.Board ? 3.2f : 4.5f));
+            if (camPos == Vector3.zero) { camPos = wantPos; camRot = wantRot; }
+            camPos = Vector3.SmoothDamp(camPos, wantPos, ref camVel, camMode == CamMode.Board ? 0.45f : 0.28f, 40f, dt);
+            camRot = Quaternion.Slerp(camRot, wantRot, k);
+            camFov = Mathf.Lerp(camFov, wantFov, k);
+            // once the camera has settled back on the board, lock it exactly (taps map to cells precisely)
+            if (camMode == CamMode.Board && (camPos - camBase).sqrMagnitude < 0.00001f && Quaternion.Angle(camRot, camBaseRot) < 0.05f) { camPos = camBase; camRot = camBaseRot; camFov = 32f; }
+            // atmosphere follows the camera: thicker fog and depth of field when close to the hero
+            followBlend = Mathf.MoveTowards(followBlend, camMode == CamMode.Board ? 0f : 1f, dt * 1.2f);
+            RenderSettings.fogStartDistance = Mathf.Lerp(7f, 1.3f, followBlend);
+            RenderSettings.fogEndDistance = Mathf.Lerp(16f, 6.5f, followBlend);
+            if (post != null)
+            {
+                post.dof = Fx.High ? followBlend * (camMode == CamMode.Fight ? 0.8f : 1f) : 0f;
+                var subject = camMode == CamMode.Fight ? fightMid + Vector3.up * 0.2f : (hero != null ? hero.transform.position + Vector3.up * 0.25f : camPos);
+                post.focus = Vector3.Distance(camPos, subject);
+            }
+            cam.fieldOfView = camFov;
+            cam.nearClipPlane = camMode == CamMode.Board ? 0.2f : 0.05f;
+            cam.transform.rotation = camRot;
+            cam.transform.position = camPos;
+        }
+
+        public bool CameraSettled => camMode == CamMode.Board && camPos == camBase;
 
         void LateUpdate()
         {
+            UpdateCamera(Mathf.Min(Time.deltaTime, 0.1f));
             if (shake > 0f)
             {
                 shake = Mathf.Max(0f, shake - Time.deltaTime * 2.5f);
-                cam.transform.position = camBase + Random.insideUnitSphere * shake * 0.05f;
+                cam.transform.position += Random.insideUnitSphere * shake * (camMode == CamMode.Board ? 0.05f : 0.018f);
             }
-            else if (cam != null && camBase != Vector3.zero) cam.transform.position = camBase;
+            if (probeDirty > 0f) { probeDirty -= Time.deltaTime; if (probeDirty <= 0f && probe != null) probe.RenderProbe(); }
             float t = Time.time;
             if (slotsR != null) slotsR.sharedMaterial.color = new Color(1, 1, 1, 0.75f + 0.25f * Mathf.Sin(t * 4f));
             if (combosR != null) combosR.sharedMaterial.color = new Color(1, 1, 1, 0.65f + 0.35f * Mathf.Sin(t * 3f));
@@ -461,6 +734,7 @@ namespace DungeonDraft
         /// <summary>Rebuilds the tiles that changed. Monster actors are (re)spawned for monster rooms.</summary>
         public void SyncBoard(Board b, bool showMonsters = true)
         {
+            RefreshReflections();
             var want = new Dictionary<Vector2Int, string>();
             for (int x = 0; x < GameInfo.GridW; x++)
                 for (int y = 0; y < GameInfo.GridH; y++)
@@ -569,6 +843,7 @@ namespace DungeonDraft
             for (int i = 0; i < c.mon.count; i++)
             {
                 var a = MakeMonster(c.mon.art, c.mon.skin, Cell(p) + spots[i], c.boss);
+                if (a.rig != null && !c.boss) a.StartWander();
                 if (c.mon.mimic) a.gameObject.SetActive(false); // the mimic hides as a chest in the room art until it springs
                 list.Add(a);
             }
@@ -629,6 +904,7 @@ namespace DungeonDraft
                 {
                     hero = Actor.MakeRig(rig, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot);
                     heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
+                    if (Fx.High) { heroLight.shadows = LightShadows.Soft; heroLight.shadowStrength = 0.7f; heroLight.shadowBias = 0.02f; heroLight.shadowNormalBias = 0.2f; }
                     return;
                 }
             }

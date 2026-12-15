@@ -1114,7 +1114,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- menus
         void DrawSettings()
         {
-            Rect m = Modal(run != null ? 82f : 60f);
+            Rect m = Modal(run != null ? 92f : 70f);
             float y = m.y + 3f * U;
             Txt(new Rect(m.x, y, m.width, 7f * U), "MENU", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
@@ -1124,6 +1124,8 @@ namespace DungeonDraft
             if (Button(new Rect(x, y, w, 8.5f * U), meta.fast ? "Walk speed: fast" : "Walk speed: normal", Btn.Normal)) { meta.fast = !meta.fast; walkSpeed = meta.fast ? 2f : 1f; meta.Save(); }
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), Fx.High ? "Graphics: high" : "Graphics: low (faster)", Btn.Normal)) SetGraphics(!Fx.High);
+            y += 10f * U;
+            if (Button(new Rect(x, y, w, 8.5f * U), meta.boardCam ? "Walk camera: board view" : "Walk camera: follow hero", Btn.Normal)) { meta.boardCam = !meta.boardCam; dio.cinematic = !meta.boardCam; if (meta.boardCam) dio.ToBoard(); else if (scr == Scr.Walk) dio.BeginFollow(); meta.Save(); }
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), "How to play", Btn.Normal)) { settings = false; help = true; helpPage = 0; }
             y += 10f * U;

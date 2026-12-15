@@ -22,6 +22,7 @@ namespace DungeonDraft
         public List<string> discovered = new List<string>(); // combo kinds found (combo book)
         public bool tutorialDone;
         public int gfx;                                      // 0 auto, 1 low, 2 high
+        public bool boardCam;                                // true: keep the board view during the walk
 
         public bool Has(string id) => unlocks.Contains(id);
 

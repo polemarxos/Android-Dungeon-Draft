@@ -308,6 +308,8 @@ namespace DungeonDraft
             dio.SetSlots(null);
             dio.SetPulse(null, Color.clear);
             scr = Scr.Walk;
+            dio.cinematic = !meta.boardCam;
+            dio.BeginFollow();
         }
 
         /// <summary>Combos on the hero's route that the player hasn't found before go into the combo book (+10 souls each).</summary>
@@ -368,7 +370,8 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- update / input
         void Update()
         {
-            Actor.Speed = scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f;
+            if (scr != Scr.Walk || skipping) dio.ToBoard();
+            Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
             float top = 1f - HudBottom() / Screen.height;
             float bottom = BoardBottom() / Screen.height;
             dio.Fit(bottom, top);
@@ -473,7 +476,7 @@ namespace DungeonDraft
         void Playback()
         {
             if (evs == null) return;
-            float dt = Time.deltaTime * walkSpeed * (skipping ? 8f : 1f);
+            float dt = Time.deltaTime * walkSpeed * (skipping ? 8f : 1f) * dio.slowmo;
             evWait -= dt;
             int guard = 0;
             while (evWait <= 0f && guard++ < 50)
@@ -500,11 +503,23 @@ namespace DungeonDraft
             switch (e.kind)
             {
                 case EvKind.Move:
+                {
                     prevCell = heroCell;
                     heroCell = e.cell;
                     hero.MoveTo(HeroSpot(e.cell, prevCell), 0.34f);
+                    // monsters in the room the hero walks into notice them
+                    var watch = dio.MonstersAt(e.cell);
+                    if (watch != null && !skipping)
+                        foreach (var m in watch)
+                            if (m != null && m.gameObject.activeSelf && !m.Dead)
+                            {
+                                m.StopWander();
+                                m.Face(HeroSpot(e.cell, prevCell) - m.transform.localPosition);
+                                if (m.rig != null) m.Act(m.rig.taunt, 0.9f);
+                            }
                     sfx.Play("step", 0.5f, Random.Range(0.9f, 1.1f));
                     return 0.36f;
+                }
                 case EvKind.FightStart:
                 {
                     inFight = true;
@@ -530,6 +545,7 @@ namespace DungeonDraft
                         Actor a = i < pool.Count ? pool[i] : null;
                         if (a == null) a = dio.SpawnFoe(e.cell, e.arts[i], e.skins[i], new Vector3(Random.Range(-0.2f, 0.2f), 0.02f, 0.15f));
                         if (!a.gameObject.activeSelf) { a.gameObject.SetActive(true); a.Spawn(); }
+                        a.StopWander();
                         a.Face(hero.transform.position - a.transform.position);
                         foes.Add(a);
                         foeHp.Add(e.hps[i]);
@@ -538,15 +554,19 @@ namespace DungeonDraft
                     }
                     if (foes.Count > 0) hero.Face(foes[0].transform.position - hero.transform.position);
                     bool boss = e.cell == GameInfo.Exit && board.boss != null;
+                    if (!skipping) dio.FightFocus(foes, boss);
+                    float extra = skipping ? 0f : HeroBeforeFight(hero, boss);
                     if (boss) { sfx.Play("roar"); dio.shake = 0.8f; Banner(e.s, "Boss fight"); }
-                    return boss ? 1.1f : 0.45f;
+                    return (boss ? 1.1f : 0.45f) + extra;
                 }
                 case EvKind.HeroHit:
                 {
                     var f = FoeAt(e.idx);
                     if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); Fx.Burst(Mid(f), "hit"); }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
-                    Float(Above(f) + SideOffset(0.13f), "-" + e.a, new Color(1f, 0.95f, 0.8f), 1.1f);
+                    bool big = e.idx < foeMax.Count && e.a * 2 >= foeMax[e.idx] && e.b > 0;
+                    if (big && !skipping) dio.Punch(0.45f, 0f);
+                    Float(Above(f) + SideOffset(0.13f), "-" + e.a, new Color(1f, 0.95f, 0.8f), big ? 1.35f : 1.1f, big);
                     sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
                     sfx.Play("hit", 0.6f, Random.Range(0.9f, 1.1f));
                     dio.shake = Mathf.Max(dio.shake, 0.15f);
@@ -564,7 +584,13 @@ namespace DungeonDraft
                 {
                     var f = FoeAt(e.idx);
                     if (f != null) f.Lunge(hero.transform.position - f.transform.position);
-                    hero.Hit(Pal.H("FF3030"));
+                    {
+                        var att = FoeAt(e.idx);
+                        bool light = e.a <= 1;
+                        hero.Hit(Pal.H("FF3030"), light);
+                        if (att != null && !light) hero.Knock(hero.transform.position - att.transform.position);
+                        if (att != null && att.rig != null && att.rig.attack != null && att.rig.attack.StartsWith("Spellcast")) Fx.Burst(Mid(hero), "summon");
+                    }
                     Fx.Burst(Mid(hero), "hurt");
                     Float(Above(hero) + SideOffset(-0.13f), "-" + e.a, Pal.H("FF5050"), 1.15f);
                     sfx.Play("hurt", 0.6f, Random.Range(0.9f, 1.1f));
@@ -583,6 +609,9 @@ namespace DungeonDraft
                     var f = FoeAt(e.idx);
                     if (f != null) { f.Die(); Fx.Burst(Mid(f), "death"); }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = 0;
+                    bool last = true;
+                    for (int i = 0; i < foeHp.Count; i++) if (foeHp[i] > 0) last = false;
+                    if (!skipping) dio.Punch(last ? 0.9f : 0.4f, last ? (foes.Count > 0 && board.boss != null && heroCell == GameInfo.Exit ? 1.0f : 0.4f) : 0f);
                     sfx.Play("die", 0.5f, Random.Range(0.9f, 1.2f));
                     return 0.3f;
                 }
@@ -599,6 +628,7 @@ namespace DungeonDraft
                 }
                 case EvKind.FightWon:
                     inFight = false;
+                    dio.EndFight();
                     return 0.25f;
                 case EvKind.Revive:
                     hero.Hit(Pal.H("FFE070"));
@@ -609,32 +639,44 @@ namespace DungeonDraft
                     return 1.0f;
                 case EvKind.HeroDie:
                     hero.Die();
+                    dio.Punch(1f, 1.2f);
                     sfx.Play("lose");
                     dio.shake = 1f;
                     return 2.0f;
                 case EvKind.Hurt:
-                    hero.Hit(Pal.H("FF3030"));
+                {
+                    float rx = skipping ? 0f : RoomAct(hero, "hurt");
+                    if (rx <= 0f) hero.Hit(Pal.H("FF3030"));
+                    else hero.HitFlash(Pal.H("FF3030"));
                     Float(Above(hero), "-" + e.a + "  " + e.s, Pal.H("FF6040"), 1f);
                     Fx.Burst(hero.transform.position + Vector3.up * 0.05f, "trap");
                     sfx.Play("trap");
                     dio.shake = Mathf.Max(dio.shake, 0.35f);
-                    return 0.55f;
+                    return 0.55f + rx;
+                }
                 case EvKind.Heal:
+                {
+                    float rx = skipping ? 0f : RoomAct(hero, "heal");
                     Float(Above(hero), "+" + e.a + " HP", Pal.H("6CF08A"), 1f);
                     Fx.Burst(Mid(hero), "heal");
                     sfx.Play("heal");
-                    return 0.45f;
+                    return 0.45f + rx;
+                }
                 case EvKind.Gold:
+                {
+                    float rx = !skipping && e.a > 0 && !inFight ? RoomAct(hero, "gold") : 0f;
                     shownGold += e.a;
                     Float(Above(hero, 0.6f), (e.a >= 0 ? "+" : "") + e.a + " gold" + (e.s != null ? "  " + e.s : ""), Pal.H("F2C14E"), 0.95f);
                     if (e.a > 0) { sfx.Play("coin", 0.8f); Fx.Burst(Mid(hero) + Vector3.up * 0.15f, "coins"); }
-                    return 0.35f;
+                    return 0.35f + rx;
+                }
                 case EvKind.Gear:
                 {
                     var g = Db.Gear[e.s];
+                    float rx = skipping || inFight ? 0f : RoomAct(hero, "gear");
                     Float(Above(hero, 0.7f), g.name + (e.b == 1 ? "" : " (pack full: sold)"), Db.RarityColor(g.rarity), 1.1f, true);
                     sfx.Play("gear");
-                    return 0.8f;
+                    return 0.8f + rx;
                 }
                 case EvKind.Xp:
                     Float(Above(hero, 0.55f), "+" + e.a + " XP", Pal.H("B48CFF"), 0.75f);
@@ -644,13 +686,17 @@ namespace DungeonDraft
                     Float(Above(hero, 0.8f), "LEVEL " + e.a + "!", Pal.H("FFE070"), 1.5f, true);
                     Fx.Burst(Mid(hero), "level");
                     sfx.Play("level");
+                    if (!inFight && !skipping) hero.Cheer();
                     return 0.8f;
                 case EvKind.Buff:
                 case EvKind.Text:
+                {
+                    float rx = !skipping && !inFight && e.kind == EvKind.Buff ? RoomAct(hero, "buff") : 0f;
                     Float(Above(hero, 0.62f), e.s, Pal.H("D8D0FF"), 1f);
                     if (e.s != null && (e.s.Contains("Mimic") || e.s.Contains("Nest"))) { sfx.Play("roar", 0.5f, 1.4f); dio.shake = 0.5f; }
-                    else if (e.s != null && e.s.Contains("scroll")) sfx.Play("magic");
-                    return 0.55f;
+                    else if (e.s != null && e.s.Contains("scroll")) { sfx.Play("magic"); if (!skipping) { hero.Act("Spellcast_Shoot", 0.7f); Fx.Burst(Mid(hero) + Vector3.forward * 0.2f, "magic"); } }
+                    return 0.55f + rx;
+                }
                 case EvKind.Exit:
                     hero.MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f), 0.5f);
                     sfx.Play("door");
@@ -658,6 +704,72 @@ namespace DungeonDraft
                     return 0.9f;
             }
             return 0.1f;
+        }
+
+        /// <summary>The hero's personality shows before a fight: the Barbarian roars, the Cleric blesses, the Rogue readies.</summary>
+        float HeroBeforeFight(Actor hero, bool boss)
+        {
+            if (hero == null || hero.rig == null) return 0f;
+            switch (hero.rig.personality)
+            {
+                case "barbarian":
+                    if (hero.Act("Cheer", 0.7f)) { sfx.Play("roar", 0.45f, 1.3f); dio.shake = Mathf.Max(dio.shake, 0.25f); return 0.45f; }
+                    break;
+                case "cleric":
+                    if (hero.Act("Spellcast_Raise", 0.8f)) { Fx.Burst(Mid(hero) + Vector3.up * 0.1f, "heal"); sfx.Play("magic", 0.5f, 1.2f); return 0.45f; }
+                    break;
+                default:
+                    if (boss && hero.Act("Dodge_Backward", 0.6f)) return 0.3f;
+                    break;
+            }
+            return 0f;
+        }
+
+        /// <summary>What the hero does in the room they're standing in. Returns extra seconds to wait.</summary>
+        float RoomAct(Actor hero, string what)
+        {
+            if (hero == null || hero.rig == null) return 0f;
+            string id = board.At(heroCell);
+            if (id == null) return 0f;
+            var room = Diorama.Cell(heroCell);
+            switch (what)
+            {
+                case "heal":
+                    if (id == "campfire" && hero.Sequence(("Sit_Floor_Down", 0.7f), ("Sit_Floor_Idle", 0.9f), ("Sit_Floor_StandUp", 0.7f)))
+                    { hero.Face(room - hero.transform.position); return 1.4f; }
+                    if (id == "fountain" && hero.Sequence(("Interact", 0.7f), ("Use_Item", 0.8f)))
+                    { hero.Face(room - hero.transform.position); Fx.Burst(room + Vector3.up * 0.3f, "magic"); return 0.9f; }
+                    if (id == "shrine" && hero.Act("Spellcast_Raise", 1f)) return 0.6f;
+                    return hero.Act("Use_Item", 0.7f) ? 0.3f : 0f;
+                case "buff":
+                    hero.Face(room + Vector3.forward * 0.15f - hero.transform.position);
+                    if (id == "blacksmith" && hero.Sequence(("1H_Melee_Attack_Chop", 0.5f), ("1H_Melee_Attack_Chop", 0.5f)))
+                    { Fx.Burst(room + new Vector3(0.1f, 0.18f, 0f), "hit"); sfx.Play("hit", 0.6f, 1.4f); return 0.9f; }
+                    if (id == "shrine" && hero.Act("Spellcast_Raise", 1f)) { Fx.Burst(Mid(hero), "heal"); return 0.6f; }
+                    if (id == "library" && hero.Act("Use_Item", 0.9f)) return 0.5f;
+                    return hero.Act("Interact", 0.7f) ? 0.3f : 0f;
+                case "gold":
+                case "gear":
+                    if (id == "coin_cache" || id == "vault" || id == "gem_vein" || id == "armory" || id == "relic_altar" || id == "mimic_hall" || id == "merchant")
+                    {
+                        hero.Face(room + Vector3.forward * 0.2f - hero.transform.position);
+                        if (hero.rig.personality == "rogue" && what == "gold" && hero.Sequence(("PickUp", 0.7f), ("Interact", 0.6f))) return 0.8f;
+                        if (hero.Act(what == "gold" ? "PickUp" : "Interact", 0.8f)) return 0.45f;
+                    }
+                    return 0f;
+                case "hurt":
+                    switch (id)
+                    {
+                        case "spike_hall": return hero.Act("Dodge_Forward", 0.6f) ? 0.2f : 0f;
+                        case "collapsing_bridge": return hero.Act("Jump_Full_Short", 0.8f) ? 0.35f : 0f;
+                        case "pit": return hero.Act("Hit_B", 0.6f) ? 0.15f : 0f;
+                        case "gas_vent": Fx.Burst(Mid(hero), "trap"); return hero.Act("Hit_B", 0.6f) ? 0.15f : 0f;
+                        case "vault":
+                        case "relic_altar": return hero.Act("Block_Hit", 0.5f) ? 0.1f : 0f;
+                    }
+                    return 0f;
+            }
+            return 0f;
         }
 
         static Vector3 Mid(Actor a) => a == null ? Vector3.zero : a.transform.position + Vector3.up * 0.22f;

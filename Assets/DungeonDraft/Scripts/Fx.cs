@@ -221,6 +221,29 @@ namespace DungeonDraft
             ps.Play();
         }
 
+        /// <summary>Low ground mist drifting across the board.</summary>
+        public static void Mist(Transform parent)
+        {
+            if (!High) return;
+            var ps = Make(parent, new Vector3(0, 0.06f, 2f), "mist", false);
+            var main = ps.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(7f, 11f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.01f, 0.04f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.5f, 0.9f);
+            main.maxParticles = 50;
+            main.prewarm = true;
+            main.loop = true;
+            var em = ps.emission; em.rateOverTime = 5f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(4.2f, 0.04f, 6.2f);
+            var c = new Color(0.55f, 0.5f, 0.7f, 0.11f);
+            Colour(ps, Grad((new Color(c.r, c.g, c.b, 0f), 0f), (c, 0.5f), (new Color(c.r, c.g, c.b, 0f), 1f)));
+            var vel = ps.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(0.03f, 0.06f); vel.y = new ParticleSystem.MinMaxCurve(0f, 0f); vel.z = new ParticleSystem.MinMaxCurve(-0.01f, 0.01f);
+            var r = ps.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.HorizontalBillboard;
+            ps.Play();
+        }
+
         // ---------------------------------------------------------------- one-shot bursts
         public static void Burst(Vector3 world, string kind)
         {

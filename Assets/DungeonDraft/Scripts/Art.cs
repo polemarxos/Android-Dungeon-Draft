@@ -384,6 +384,55 @@ namespace DungeonDraft
         }
         public static void Darkness(MB mb, System.Random r) => Room(mb, "darkness", r.Next());
 
+        /// <summary>A few scattered bones, sometimes with a skull.</summary>
+        public static void Bones(MB mb, Vector3 p, float yaw, System.Random r)
+        {
+            var bone = Pal.H("D8CDB0");
+            var dark = Pal.H("2A241C");
+            mb.Push(p, yaw, 1f);
+            mb.Box(new Vector3(0, 0.006f, 0), new Vector3(0.07f, 0.008f, 0.01f), bone);
+            mb.Box(new Vector3(-0.035f, 0.007f, 0), new Vector3(0.014f, 0.012f, 0.016f), bone);
+            mb.Box(new Vector3(0.035f, 0.007f, 0), new Vector3(0.014f, 0.012f, 0.016f), bone);
+            mb.Push(new Vector3(0.01f, 0, 0.03f), 50f, 1f);
+            mb.Box(new Vector3(0, 0.005f, 0), new Vector3(0.05f, 0.007f, 0.008f), bone);
+            mb.Pop();
+            if (r.Next(2) == 0)
+            {
+                mb.Sphere(new Vector3(-0.03f, 0.022f, -0.03f), 0.022f, bone, 8, 6);
+                mb.Box(new Vector3(-0.03f, 0.012f, -0.012f), new Vector3(0.026f, 0.012f, 0.012f), bone);
+                mb.Box(new Vector3(-0.038f, 0.026f, -0.01f), new Vector3(0.008f, 0.008f, 0.004f), dark);
+                mb.Box(new Vector3(-0.022f, 0.026f, -0.01f), new Vector3(0.008f, 0.008f, 0.004f), dark);
+            }
+            mb.Pop();
+        }
+
+        /// <summary>A cobweb in the top corner of a tall wall: radial strands and two rings of thread.</summary>
+        public static void Cobweb(MB mb, Vector3 corner, float side, System.Random r)
+        {
+            var c = Pal.H("8E8A94");
+            float len = 0.16f + (float)r.NextDouble() * 0.06f;
+            for (int i = 0; i < 5; i++)
+            {
+                float a = i / 4f * 90f;
+                var dir = new Vector3(Mathf.Cos(a * Mathf.Deg2Rad) * side, -Mathf.Sin(a * Mathf.Deg2Rad), 0);
+                var mid = corner + dir * len * 0.5f;
+                mb.Push(mid, new Vector3(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg), Vector3.one);
+                mb.Box(Vector3.zero, new Vector3(len, 0.0025f, 0.0025f), c);
+                mb.Pop();
+            }
+            foreach (float k in new[] { 0.45f, 0.8f })
+                for (int i = 0; i < 4; i++)
+                {
+                    float a0 = i / 4f * 90f * Mathf.Deg2Rad, a1 = (i + 1) / 4f * 90f * Mathf.Deg2Rad;
+                    var p0 = corner + new Vector3(Mathf.Cos(a0) * side, -Mathf.Sin(a0), 0) * len * k;
+                    var p1 = corner + new Vector3(Mathf.Cos(a1) * side, -Mathf.Sin(a1), 0) * len * k;
+                    var d = p1 - p0;
+                    mb.Push((p0 + p1) * 0.5f + Vector3.down * 0.006f, new Vector3(0, 0, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg), Vector3.one);
+                    mb.Box(Vector3.zero, new Vector3(d.magnitude, 0.002f, 0.002f), c);
+                    mb.Pop();
+                }
+        }
+
         static void Torch(MB mb, Vector3 p)
         {
             mb.Box(p + Vector3.up * 0.14f, new Vector3(0.025f, 0.28f, 0.025f), WoodDark);

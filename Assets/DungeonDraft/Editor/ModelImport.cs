@@ -11,7 +11,7 @@ namespace DungeonDraft.EditorTools
     /// </summary>
     public class ModelImport : AssetPostprocessor
     {
-        const int Version = 3; // bump to force a re-import when these rules change
+        const int Version = 4; // bump to force a re-import when these rules change
 
         static readonly HashSet<string> Keep = new HashSet<string>
         {
@@ -19,6 +19,14 @@ namespace DungeonDraft.EditorTools
             "Idle", "Idle_Combat", "Walking_A", "Walking_D_Skeletons", "Running_A",
             "1H_Melee_Attack_Chop", "2H_Melee_Attack_Chop", "Dualwield_Melee_Attack_Slice", "Spellcast_Shoot",
             "Hit_A", "Death_A", "Death_C_Skeletons", "Cheer", "Spawn_Ground_Skeletons", "Taunt",
+            // more combat variety
+            "1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Stab",
+            "2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Spin",
+            "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab", "Spellcast_Long", "Spellcast_Raise",
+            "Hit_B", "Death_B", "Block_Hit", "Dodge_Backward", "Dodge_Forward", "Jump_Full_Short",
+            // room interactions and personality
+            "Interact", "PickUp", "Use_Item", "Sit_Floor_Down", "Sit_Floor_Idle", "Sit_Floor_StandUp",
+            "Walking_B", "Walking_C", "Idle_B", "No", "Jump",
             // Quaternius monsters
             "Walk", "Run", "Punch", "Weapon", "HitReact", "Death", "Yes", "Wave",
             "Bite_Front", "HitRecieve", "Dance", "Flying_Idle", "Fast_Flying", "Headbutt",
@@ -70,7 +78,7 @@ namespace DungeonDraft.EditorTools
                 if (!Keep.Contains(shortName) || !seen.Add(shortName)) continue;
                 c.name = shortName;
                 bool loop = shortName.StartsWith("Idle") || shortName.StartsWith("Walk") || shortName.StartsWith("Run")
-                            || shortName == "Flying_Idle" || shortName == "Fast_Flying" || shortName == "Dance";
+                            || shortName == "Flying_Idle" || shortName == "Fast_Flying" || shortName == "Dance" || shortName == "Sit_Floor_Idle";
                 c.loopTime = loop;
                 c.wrapMode = loop ? WrapMode.Loop : (shortName.StartsWith("Death") ? WrapMode.ClampForever : WrapMode.Once);
                 keep.Add(c);

@@ -50,6 +50,15 @@ namespace DungeonDraft
             Tri(a, d, e, col, ctr);
         }
 
+        /// <summary>A quad with its own colour at each corner (for soft fades on glow meshes). Winding doesn't matter (glow is unculled).</summary>
+        public void QuadC(Vector3 a, Vector3 b, Vector3 d, Vector3 e, Color ca, Color cb, Color cd, Color ce)
+        {
+            a = X.MultiplyPoint3x4(a); b = X.MultiplyPoint3x4(b); d = X.MultiplyPoint3x4(d); e = X.MultiplyPoint3x4(e);
+            var nn = Vector3.Cross(b - a, d - a).normalized;
+            Add(a, nn, ca); Add(b, nn, cb); Add(d, nn, cd);
+            Add(a, nn, ca); Add(d, nn, cd); Add(e, nn, ce);
+        }
+
         void Add(Vector3 p, Vector3 nn, Color col)
         {
             t.Add(v.Count);

@@ -11,7 +11,21 @@ namespace DungeonDraft
         public Animation anim;
         public readonly List<Renderer> rends = new List<Renderer>();
         public string idle = "Idle", walk = "Walk", attack = "Punch", hit = "HitReact", death = "Death", cheer = "Yes", spawn;
+        public string[] attacks, hits, deaths;
+        public string block, taunt;
+        public string personality;       // rogue, cleric, barbarian for heroes; null for monsters
         public bool floating;
+
+        public string Pick(string[] list, string fallback)
+        {
+            if (list == null || list.Length == 0) return fallback;
+            for (int tries = 0; tries < 4; tries++)
+            {
+                var c = list[Random.Range(0, list.Length)];
+                if (Has(c)) return c;
+            }
+            return fallback;
+        }
 
         public bool Has(string clip) => anim != null && clip != null && anim.GetClip(clip) != null;
 
@@ -48,6 +62,7 @@ namespace DungeonDraft
         public static void Init()
         {
             tex = Shader.Find("DungeonDraft/LitTex") ?? Resources.Load<Shader>("LitTex");
+            Shader.SetGlobalTexture("_DDNoise", Noise());
             // measure a floor tile so the dungeon fits a room exactly, whatever unit the FBX came in with
             var go = Spawn("KK/Dungeon/floor_tile_large");
             if (go != null)
@@ -76,13 +91,59 @@ namespace DungeonDraft
         }
 
         /// <summary>Textured material for an atlas, optionally tinted. Shared per (texture, tint).</summary>
+        /// <summary>Wet, grimy, bumpy stone for floors and walls (High graphics only).</summary>
+        public static Material Stone(string texPath, Color tint, float smooth)
+        {
+            var m = Mat(texPath + "#stone", tint, smooth);
+            m.SetFloat("_Wet", Fx.High ? 0.6f : 0f);
+            return m;
+        }
+
+        static Texture2D noise;
+        /// <summary>Tiling noise: r = fine grain (grime, bumps), g = big blotches (where puddles form).</summary>
+        static Texture2D Noise()
+        {
+            if (noise != null) return noise;
+            const int N = 128;
+            float Lattice(int x, int y, int seed)
+            {
+                uint h = (uint)(x * 374761393 + y * 668265263 + seed * 2147483647);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xffff) / 65535f;
+            }
+            float Value(float x, float y, int period, int seed)
+            {
+                int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+                float fx = x - x0, fy = y - y0;
+                fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+                int X0 = ((x0 % period) + period) % period, Y0 = ((y0 % period) + period) % period;
+                int X1 = (X0 + 1) % period, Y1 = (Y0 + 1) % period;
+                float a = Lattice(X0, Y0, seed), b = Lattice(X1, Y0, seed), c = Lattice(X0, Y1, seed), d = Lattice(X1, Y1, seed);
+                return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+            }
+            var px = new Color32[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float u = x / (float)N, v = y / (float)N;
+                    float fine = Value(u * 16, v * 16, 16, 1) * 0.5f + Value(u * 32, v * 32, 32, 2) * 0.3f + Value(u * 64, v * 64, 64, 3) * 0.2f;
+                    float blot = Value(u * 4, v * 4, 4, 4) * 0.65f + Value(u * 8, v * 8, 8, 5) * 0.35f;
+                    px[y * N + x] = new Color32((byte)(fine * 255), (byte)(blot * 255), 0, 255);
+                }
+            noise = new Texture2D(N, N, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "dd noise" };
+            noise.SetPixels32(px);
+            noise.Apply(true, true);
+            return noise;
+        }
+
         public static Material Mat(string texPath, Color? tint = null, float smooth = 0.2f)
         {
             Color t = tint ?? Color.white;
             string key = texPath + "|" + ColorUtility.ToHtmlStringRGBA(t) + "|" + smooth;
             if (mats.TryGetValue(key, out var m)) return m;
             m = new Material(tex) { name = key };
-            var tx = Resources.Load<Texture2D>(texPath);
+            int hash = texPath.IndexOf('#');
+            var tx = Resources.Load<Texture2D>(hash >= 0 ? texPath.Substring(0, hash) : texPath);
             if (tx != null) m.SetTexture("_MainTex", tx);
             m.SetColor("_Tint", t);
             m.SetFloat("_Smooth", smooth);
@@ -134,6 +195,7 @@ namespace DungeonDraft
             public string attack;
             public float yaw;                 // corrects a model that faces the wrong way
             public string[] tintParts;        // only these meshes get the tint (cosmetic hero colours)
+            public string personality;        // heroes: rogue, cleric, barbarian
         }
 
         public static Rig Character(CharSpec s, Transform parent)
@@ -167,6 +229,9 @@ namespace DungeonDraft
 
             rig.anim = model.GetComponent<Animation>() ?? model.GetComponentInChildren<Animation>();
             ApplyKind(rig, s);
+            rig.personality = s.personality;
+            if (s.personality == "rogue" && rig.Has("Walking_B")) rig.walk = "Walking_B";
+            if (s.personality == "barbarian" && rig.Has("Walking_C")) rig.walk = "Walking_C";
             if (rig.anim != null)
             {
                 rig.anim.cullingType = AnimationCullingType.AlwaysAnimate;
@@ -219,20 +284,35 @@ namespace DungeonDraft
             {
                 case "kk":
                     r.idle = "Idle"; r.walk = "Walking_A"; r.attack = s.attack ?? "1H_Melee_Attack_Chop";
-                    r.hit = "Hit_A"; r.death = "Death_A"; r.cheer = "Cheer"; break;
+                    r.hit = "Hit_A"; r.death = "Death_A"; r.cheer = "Cheer";
+                    r.attacks = Attacks(r.attack); r.hits = new[] { "Hit_A", "Hit_B" }; r.deaths = new[] { "Death_A", "Death_B" };
+                    r.block = "Block_Hit"; r.taunt = "Cheer";
+                    break;
                 case "kks":
                     r.idle = "Idle_Combat"; r.walk = "Walking_D_Skeletons"; r.attack = s.attack ?? "1H_Melee_Attack_Chop";
                     r.hit = "Hit_A"; r.death = "Death_C_Skeletons"; r.cheer = "Taunt"; r.spawn = "Spawn_Ground_Skeletons";
+                    r.attacks = Attacks(r.attack); r.hits = new[] { "Hit_A", "Hit_B" }; r.block = "Block_Hit"; r.taunt = "Taunt";
                     if (r.anim != null && r.anim.GetClip(r.idle) == null) r.idle = "Idle";
                     break;
                 case "big":
-                    r.idle = "Idle"; r.walk = "Walk"; r.attack = s.attack ?? "Punch"; r.hit = "HitReact"; r.death = "Death"; r.cheer = "Yes"; break;
+                    r.idle = "Idle"; r.walk = "Walk"; r.attack = s.attack ?? "Punch"; r.hit = "HitReact"; r.death = "Death"; r.cheer = "Yes";
+                    r.attacks = r.attack == "Weapon" ? new[] { "Weapon", "Weapon", "Punch" } : new[] { "Punch" }; r.taunt = "Yes";
+                    break;
                 case "blob":
                     r.idle = "Idle"; r.walk = "Walk"; r.attack = "Bite_Front"; r.hit = "HitRecieve"; r.death = "Death"; r.cheer = "Dance"; break;
                 case "fly":
                     r.idle = "Flying_Idle"; r.walk = "Fast_Flying"; r.attack = s.attack ?? "Headbutt"; r.hit = "HitReact"; r.death = "Death"; r.cheer = "Yes";
                     r.floating = true; break;
             }
+        }
+
+        static string[] Attacks(string main)
+        {
+            if (main == null) return null;
+            if (main.StartsWith("Dualwield")) return new[] { "Dualwield_Melee_Attack_Slice", "Dualwield_Melee_Attack_Chop", "Dualwield_Melee_Attack_Stab" };
+            if (main.StartsWith("2H")) return new[] { "2H_Melee_Attack_Chop", "2H_Melee_Attack_Slice", "2H_Melee_Attack_Stab", "2H_Melee_Attack_Spin" };
+            if (main.StartsWith("Spellcast")) return new[] { "Spellcast_Shoot", "Spellcast_Shoot", "Spellcast_Long" };
+            return new[] { "1H_Melee_Attack_Chop", "1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Stab" };
         }
 
         // ---------------------------------------------------------------- who is who
@@ -257,6 +337,7 @@ namespace DungeonDraft
                     s.tintParts = new[] { "Rogue_Cape", "Rogue_Head_Hooded" };
                     break;
             }
+            s.personality = h.id == "cleric" ? "cleric" : h.id == "barbarian" ? "barbarian" : "rogue";
             if (look != null && look.cost > 0) s.tint = Color.Lerp(Color.white, look.a * 1.6f, 0.75f);
             else s.tintParts = null;
             return s;

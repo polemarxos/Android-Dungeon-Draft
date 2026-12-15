@@ -60,22 +60,26 @@ namespace DungeonDraft
                 if (tall && id == "exit") wall = "wall_doorway";
                 else if (tall && (id == "boss_warden" || id == "boss_lich")) wall = "wall_gated";
                 else if (tall && id == "wraith_gate") wall = "wall_arched";
+                if (wall == "wall" && !tall) { int r = rnd.Next(6); wall = r == 0 ? "wall_cracked" : r == 1 ? "wall_broken" : "wall"; }
+                else if (wall == "wall" && rnd.Next(3) == 0) wall = "wall_cracked";
                 rm.Add(wall, pos, i * 90f, new Vector3(1f, tall ? 0.85f : i == 2 ? 0.16f : 0.28f, t / s), true);  // walls are 1 m thick in KayKit: scale to t
             }
             foreach (var c in new[] { new Vector3(-0.47f, 0, -0.47f), new Vector3(0.47f, 0, -0.47f), new Vector3(-0.47f, 0, 0.47f), new Vector3(0.47f, 0, 0.47f) })
             {
                 bool tall = topRow && c.z > 0;
-                rm.Add("pillar", c, 0, new Vector3(0.28f, tall ? 0.9f : 0.36f, 0.28f), true);
+                rm.Add(tall && rnd.Next(2) == 0 ? "pillar_decorated" : "pillar", c, 0, new Vector3(0.28f, tall ? 0.9f : 0.36f, 0.28f), true);
+                if (tall && Fx.High) Art.Cobweb(mb, c + new Vector3(-Mathf.Sign(c.x) * 0.03f, 0.55f, -0.03f), -Mathf.Sign(c.x), rnd);
             }
 
             // ---- props ----
             Props(id, rm, mb, rnd, topRow);
+            Clutter(id, rm, mb, rnd);
 
             var go = new GameObject("room " + id);
             var mf = go.AddComponent<MeshFilter>();
             mf.sharedMesh = rm.Build();
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterials = new[] { Kit.Mat(Kit.DungeonTex, Kit.StyleTint(style) * 0.6f, style == "tiles_obsidian" || style == "tiles_marble" ? 0.55f : 0.15f), Kit.Mat(Kit.DungeonTex, new Color(0.85f, 0.82f, 0.8f)) };
+            mr.sharedMaterials = new[] { Kit.Stone(Kit.DungeonTex, Kit.StyleTint(style) * 0.6f, style == "tiles_obsidian" || style == "tiles_marble" ? 0.55f : 0.15f), Kit.Mat(Kit.DungeonTex, new Color(0.85f, 0.82f, 0.8f)) };
             mr.shadowCastingMode = ShadowCastingMode.On;
 
             if (mb.Count > 0)
@@ -97,6 +101,25 @@ namespace DungeonDraft
             }
             foreach (var f in rm.fx) Fx.Attach(go.transform, f.pos, f.kind);
             return go;
+        }
+
+        /// <summary>Small things that make a room look lived-in close up: rubble, bones, a skull, broken gear.</summary>
+        static void Clutter(string id, Kit.RoomMesh rm, MB mb, System.Random rnd)
+        {
+            if (id == "collapsing_bridge" || id == "pit" || id == "fountain" || id == "darkness") return;
+            float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+            // keep clutter on the edges, away from the path through the middle and the monsters
+            Vector3 Edge()
+            {
+                float a = R(0, 4);
+                float e = R(-0.36f, 0.36f), k = R(0.34f, 0.4f);
+                return a < 1 ? new Vector3(e, 0, k) : a < 2 ? new Vector3(k, 0, e) : a < 3 ? new Vector3(-k, 0, e) : new Vector3(e, 0, -k);
+            }
+            int bones = id == "skeleton_crypt" || id == "ghoul_pit" || id == "boss_warden" || id == "boss_lich" ? 3 : rnd.Next(0, 2);
+            for (int i = 0; i < bones; i++) Art.Bones(mb, Edge(), R(0, 360), rnd);
+            if (rnd.Next(3) == 0) rm.Add("rubble_large", Edge(), R(0, 360), Vector3.one * 0.06f);
+            if (rnd.Next(5) == 0 && id != "armory") rm.Add("sword_shield_broken", Edge() + Vector3.up * 0.01f, R(0, 360), Vector3.one * 0.22f);
+            if (rnd.Next(6) == 0) rm.Add("barrel_small_stack", Edge(), R(0, 360), Vector3.one * 0.45f);
         }
 
         static void Torch(Kit.RoomMesh rm, Vector3 pos, float yaw, bool light = true)
