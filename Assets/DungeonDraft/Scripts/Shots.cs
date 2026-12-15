@@ -37,7 +37,9 @@ namespace DungeonDraft
             yield return new WaitForSeconds(wait);
             yield return new WaitForEndOfFrame();
             string path = Path.Combine(shotDir, (++shotN).ToString("00") + "_" + name + ".png");
-            var tex = ScreenCapture.CaptureScreenshotAsTexture();
+            var tex = new Texture2D(Screen.width, Screen.height, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, Screen.width, Screen.height), 0, 0);
+            tex.Apply();
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Destroy(tex);
             Debug.Log("[DungeonDraft] shot " + path);
