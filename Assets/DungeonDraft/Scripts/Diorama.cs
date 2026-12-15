@@ -671,9 +671,9 @@ namespace DungeonDraft
                 if (camMode == CamMode.Fight)
                 {
                     var side = Vector3.Cross(Vector3.up, fightAxis) * fightSide;
-                    float d = 1.55f + fightBoss * 0.5f - punch * 0.4f;
+                    float d = 2.2f + fightBoss * 0.6f - punch * 0.5f;
                     // high three-quarter view: from the side and behind the hero, looking down so nobody blocks the shot
-                    wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.25f + fightBoss * 0.35f);
+                    wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.9f + fightBoss * 0.4f);
                     var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f);
                     wantRot = Quaternion.LookRotation(look - wantPos);
                     wantFov = 42f - punch * 7f;
@@ -681,10 +681,10 @@ namespace DungeonDraft
                 else
                 {
                     var fwd = Quaternion.Euler(0, headingYaw, 0) * Vector3.forward;
-                    wantPos = h - fwd * (1.7f - punch * 0.4f) + Vector3.up * 1.45f;
-                    var look = h + fwd * 0.8f + Vector3.up * 0.1f;
+                    wantPos = h - fwd * (2.5f - punch * 0.5f) + Vector3.up * 2.2f;
+                    var look = h + fwd * 0.9f + Vector3.up * 0.05f;
                     wantRot = Quaternion.LookRotation(look - wantPos);
-                    wantFov = 46f - punch * 7f;
+                    wantFov = 42f - punch * 6f;
                 }
             }
             blend = Mathf.Min(1f, blend + dt * 0.9f);
