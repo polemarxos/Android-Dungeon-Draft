@@ -101,8 +101,8 @@ Every card has a **cost**: the danger it adds to the floor. Each floor has a **d
 
 | Floor | Boss |
 |---|---|
-| 5 | **Bone Warden**: 40 HP, ATK 6, DEF 3; raises a 5-HP skeleton every 3 rounds |
-| 10 | **Lich King**: 70 HP, ATK 8, DEF 2; drains 2 HP per round, ignores 50% of DEF |
+| 5 | **Bone Warden**: 34 HP, ATK 5, DEF 2; raises a 5-HP skeleton every 3 rounds |
+| 10 | **Lich King**: 62 HP, ATK 8, DEF 2; drains 2 HP per round, ignores 50% of DEF |
 
 ### Adjacency combos (the heart of the game)
 
@@ -208,3 +208,18 @@ Each hero has a different starting deck of 10 cards.
 - More heroes and themes, plus Ascension levels.
 - A daily seeded dungeon with an online leaderboard on the Agora server.
 - A card codex and achievements.
+
+## Status and decisions (15 Dec 2026)
+
+- **Repo:** polemarxos/Android-Dungeon-Draft. Unity 6000.0.73f1, GameCI build on every push, release key in the repo secrets.
+- **Agora:** listed as beta (`DungeonDraft` in apps.json, category mobile), with a "New game" news item.
+- **Chosen:** 3D diorama look, full MVP scope, listed in Agora now as beta.
+- **Built in 0.1.0:** everything in the MVP section above.
+  - The Mage is not in yet.
+  - Cleric unlocks for 40 Souls, Barbarian for 60.
+- **Monster scaling per floor:**
+  - HP: +16% per floor.
+  - ATK: +1 every 2 floors (packs such as rats: +1 every 3 floors).
+  - DEF: +1 every 4 floors.
+- **Balance check:** a bot playing 400 runs with random card picks, starting Rogue with no unlocks, wins about 20%. Deaths are spread across floors, with peaks at the two bosses.
+- **Screenshot tour:** a second workflow builds a Linux version that plays itself through every screen and uploads screenshots and an error log as an artifact. It's used to check graphics and layout without a phone.

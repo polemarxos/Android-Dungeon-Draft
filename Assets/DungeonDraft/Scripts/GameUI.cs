@@ -98,7 +98,7 @@ namespace DungeonDraft
         float CampSceneH()
         {
             float avail = (Screen.height - Top - Bot) / U - 19f;
-            return Mathf.Clamp(avail - 140f, 12f, 48f) * U;
+            return Mathf.Clamp(avail - 140f, 12f, 75f) * U;
         }
 
         // ---------------------------------------------------------------- primitives
@@ -124,6 +124,34 @@ namespace DungeonDraft
             }
             st.normal.textColor = c;
             GUI.Label(r, s, st);
+        }
+
+        float TextW(string s, float sizeU, Font f) => St(f, sizeU, TextAnchor.MiddleCenter, false).CalcSize(new GUIContent(s)).x;
+
+        /// <summary>Single line that shrinks to fit; a long two-word name goes on two lines instead of getting tiny.</summary>
+        void FitTxt(Rect r, string s, float maxU, Color c, Font f)
+        {
+            float w = TextW(s, maxU, f);
+            float size = w > r.width ? maxU * r.width / w : maxU;
+            size = Mathf.Min(size, r.height / U * 0.8f);
+            int sp = s.IndexOf(' ');
+            if (size < maxU * 0.8f && sp > 0)
+            {
+                // split at the space nearest the middle
+                int best = sp;
+                for (int i = 0; i < s.Length; i++) if (s[i] == ' ' && Mathf.Abs(i - s.Length / 2) < Mathf.Abs(best - s.Length / 2)) best = i;
+                string a = s.Substring(0, best), b = s.Substring(best + 1);
+                float lw = Mathf.Max(TextW(a, maxU, f), TextW(b, maxU, f));
+                float s2 = Mathf.Min(maxU * 0.92f, maxU * r.width / lw, r.height / U * 0.44f);
+                if (s2 > size)
+                {
+                    float lh = r.height * 0.5f;
+                    Txt(new Rect(r.x, r.y + r.height * 0.04f, r.width, lh), a, s2, c, TextAnchor.MiddleCenter, f, true, false);
+                    Txt(new Rect(r.x, r.y + lh - r.height * 0.04f, r.width, lh), b, s2, c, TextAnchor.MiddleCenter, f, true, false);
+                    return;
+                }
+            }
+            Txt(r, s, size, c, TextAnchor.MiddleCenter, f, true, false);
         }
 
         void RR(Rect r, Color c, float radU = 1.5f) => GUI.DrawTexture(r, tWhite, ScaleMode.StretchToFill, true, 0, c, 0, radU * U);
@@ -188,9 +216,7 @@ namespace DungeonDraft
             Rect head = new Rect(r.x, r.y, r.width, r.height * 0.2f);
             RR(head, new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha), 1.6f * k);
             Fill(new Rect(head.x, head.yMax - head.height * 0.3f, head.width, head.height * 0.3f), new Color(type.r * 0.55f, type.g * 0.55f, type.b * 0.55f, alpha));
-            string name = c.name;
-            float ns = (name.Length > 13 ? 2.0f : name.Length > 10 ? 2.3f : 2.6f) * k;
-            Txt(new Rect(head.x + pad, head.y, head.width - pad * 2f, head.height), name.ToUpperInvariant(), ns, new Color(1, 0.97f, 0.9f, alpha), TextAnchor.MiddleCenter, fTitle);
+            FitTxt(new Rect(head.x + pad * 0.6f, head.y, head.width - pad * 1.2f, head.height), c.name.ToUpperInvariant(), 2.7f * k, new Color(1, 0.97f, 0.9f, alpha), fTitle);
             // danger cost
             if (c.cost > 0)
             {
@@ -309,7 +335,7 @@ namespace DungeonDraft
             string floorTxt = "FLOOR " + run.floor + " / " + GameInfo.Floors;
             Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
-            Txt(new Rect(p.xMax - 62f * U, p.y + 1.2f * U, 50f * U, 5f * U), run.H.name + "  Lv " + run.level, 3f, Dim, TextAnchor.MiddleRight, fBold, false);
+            Txt(new Rect(p.xMax - 62f * U, p.y + 1.2f * U, 50f * U, 5f * U), run.H.name + "  Lv " + (scr == Scr.Walk ? shownLevel : run.level), 3f, Dim, TextAnchor.MiddleRight, fBold, false);
             if (Button(new Rect(p.xMax - 10f * U, p.y + 1.2f * U, 8f * U, 6f * U), "≡", Btn.Ghost, true, 4.2f)) settings = true;
 
             // row 2: HP, gold
@@ -330,7 +356,7 @@ namespace DungeonDraft
             StatChip(new Rect(sx + 10.5f * U, y2, 10f * U, 4.4f * U), "def", run.Def);
             StatChip(new Rect(sx + 21f * U, y2, 10f * U, 4.4f * U), "spd", run.Spd);
             // xp thin bar
-            Bar(new Rect(p.x + 2.5f * U, p.yMax - 2.6f * U, p.width - 5f * U, 1.1f * U), run.xp / (float)run.XpNeed, Pal.H("9A6AF0"), Pal.H("241A36"));
+            if (scr != Scr.Walk) Bar(new Rect(p.x + 2.5f * U, p.yMax - 2.6f * U, p.width - 5f * U, 1.1f * U), run.xp / (float)run.XpNeed, Pal.H("9A6AF0"), Pal.H("241A36"));
 
             if (scr == Scr.Build)
             {

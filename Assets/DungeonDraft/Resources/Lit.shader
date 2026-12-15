@@ -62,7 +62,7 @@ Shader "DungeonDraft/Lit"
             o.Smoothness = saturate(IN.mat.x - stone * n * 0.15);
             o.Metallic = IN.mat.y;
             half glow = 1.0 - IN.color.a;
-            o.Emission = c * glow * 2.6 + _Flash.rgb * _Flash.a;
+            o.Emission = c * glow * 1.5 + _Flash.rgb * _Flash.a;
             o.Alpha = 1;
         }
         ENDCG

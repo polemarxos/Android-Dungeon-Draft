@@ -74,7 +74,7 @@ namespace DungeonDraft
                     Torch(mb, new Vector3(0.33f, 0, -0.3f));
                     break;
                 case "exit":
-                    Arch(mb, new Vector3(0, 0, 0.3f), Pal.Glow("8FE3FF", 0.7f));
+                    Arch(mb, new Vector3(0, 0, 0.3f), Pal.Glow("4FB8E8", 0.45f));
                     break;
                 case "rat_nest":
                     Straw(mb, r, new Vector3(0.18f, 0, 0.2f), 0.22f);
@@ -117,7 +117,7 @@ namespace DungeonDraft
                     if (id == "vault") Chest(mb, new Vector3(0, 0, 0.05f), 0.14f, 0f, true);
                     break;
                 case "wraith_gate":
-                    Arch(mb, new Vector3(0, 0, 0.32f), Pal.Glow("6A7DFF", 0.75f));
+                    Arch(mb, new Vector3(0, 0, 0.32f), Pal.Glow("4A5DDF", 0.45f));
                     Candles(mb, r, new Vector3(-0.3f, 0, -0.25f));
                     Candles(mb, r, new Vector3(0.3f, 0, -0.25f));
                     break;
@@ -136,7 +136,7 @@ namespace DungeonDraft
                     mb.Mat(0.3f, 0f, 1f);
                     mb.Slab(new Vector3(0, 0.12f, 0.1f), new Vector3(0.36f, 0.22f, 0.24f), StoneLight, Stone);
                     mb.Mat(0.6f, 0.6f);
-                    mb.Sphere(new Vector3(0, 0.3f, 0.1f), 0.07f, Pal.Glow("FFD86A", 0.55f), 8, 5);
+                    mb.Sphere(new Vector3(0, 0.3f, 0.1f), 0.07f, Pal.Glow("E8B040", 0.35f), 8, 5);
                     mb.Mat(0.1f);
                     Candles(mb, r, new Vector3(-0.3f, 0, -0.2f));
                     Candles(mb, r, new Vector3(0.3f, 0, -0.2f));
@@ -158,7 +158,7 @@ namespace DungeonDraft
                     mb.Mat(0.3f, 0f, 1f);
                     mb.Cyl(new Vector3(0, 0, 0.12f), 0.1f, 0.26f, 8, StoneLight);
                     mb.Mat(0.6f);
-                    mb.Sphere(new Vector3(0, 0.36f, 0.12f), 0.08f, Pal.Glow("7FD0FF", 0.6f), 10, 6);
+                    mb.Sphere(new Vector3(0, 0.36f, 0.12f), 0.08f, Pal.Glow("4FA8E8", 0.35f), 10, 6);
                     mb.Mat(0.1f);
                     Candles(mb, r, new Vector3(-0.25f, 0, -0.15f));
                     Candles(mb, r, new Vector3(0.25f, 0, -0.15f));
@@ -264,7 +264,7 @@ namespace DungeonDraft
                     break;
                 case "boss_warden":
                 case "boss_lich":
-                    Arch(mb, new Vector3(0, 0, 0.32f), id == "boss_lich" ? Pal.Glow("A06AFF", 0.8f) : Pal.Glow("FF7A3A", 0.8f));
+                    Arch(mb, new Vector3(0, 0, 0.32f), id == "boss_lich" ? Pal.Glow("7A3ADF", 0.5f) : Pal.Glow("D8541E", 0.5f));
                     Candles(mb, r, new Vector3(-0.32f, 0, -0.3f));
                     Candles(mb, r, new Vector3(0.32f, 0, -0.3f));
                     break;
@@ -305,7 +305,15 @@ namespace DungeonDraft
             mb.Slab(p + new Vector3(0.22f, 0.25f, 0), new Vector3(0.1f, 0.5f, 0.12f), StoneLight, Stone);
             mb.Slab(p + new Vector3(0, 0.54f, 0), new Vector3(0.56f, 0.09f, 0.14f), StoneLight, Stone);
             mb.Mat(0.1f);
-            mb.Quad(p + new Vector3(-0.17f, 0.02f, 0.01f), p + new Vector3(0.17f, 0.02f, 0.01f), p + new Vector3(0.17f, 0.5f, 0.01f), p + new Vector3(-0.17f, 0.5f, 0.01f), glow, Vector3.back);
+            // dark doorway with a glowing band low down, fading upwards
+            var dark = Pal.H("0A0812");
+            mb.Quad(p + new Vector3(-0.17f, 0.02f, 0.02f), p + new Vector3(0.17f, 0.02f, 0.02f), p + new Vector3(0.17f, 0.5f, 0.02f), p + new Vector3(-0.17f, 0.5f, 0.02f), dark, Vector3.back);
+            for (int i = 0; i < 4; i++)
+            {
+                float y0 = 0.02f + i * 0.07f, y1 = y0 + 0.07f;
+                var c = new Color(glow.r, glow.g, glow.b, 1f - (1f - glow.a) * (1f - i / 4f));
+                mb.Quad(p + new Vector3(-0.16f, y0, 0.01f), p + new Vector3(0.16f, y0, 0.01f), p + new Vector3(0.16f, y1, 0.01f), p + new Vector3(-0.16f, y1, 0.01f), Pal.Mul(c, 1f - i * 0.18f), Vector3.back);
+            }
         }
 
         static void Coffin(MB mb, Vector3 p, float yaw, bool open)
@@ -387,7 +395,7 @@ namespace DungeonDraft
             mb.Mat(0.1f);
             if (open)
             {
-                mb.Box(new Vector3(0, s * 0.71f, 0), new Vector3(s * 1.3f, 0.01f, s * 0.8f), Pal.Glow("FFD86A", 0.5f));
+                mb.Box(new Vector3(0, s * 0.71f, 0), new Vector3(s * 1.3f, 0.01f, s * 0.8f), Pal.Glow("E8B040", 0.3f));
                 mb.Push(new Vector3(0, s * 0.75f, s * 0.55f), new Vector3(-70f, 0, 0), Vector3.one);
                 mb.Box(new Vector3(0, s * 0.25f, 0), new Vector3(s * 1.5f, s * 0.5f, s * 0.12f), Wood);
                 mb.Pop();

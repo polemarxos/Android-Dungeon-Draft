@@ -155,9 +155,9 @@ namespace DungeonDraft
             cam.allowHDR = false;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Pal.H("2A2440");
-            RenderSettings.ambientEquatorColor = Pal.H("1C1826");
-            RenderSettings.ambientGroundColor = Pal.H("0C0A10");
+            RenderSettings.ambientSkyColor = Pal.H("3E3860");
+            RenderSettings.ambientEquatorColor = Pal.H("2C2640");
+            RenderSettings.ambientGroundColor = Pal.H("141018");
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = Pal.H("0B0910");
@@ -168,7 +168,7 @@ namespace DungeonDraft
             moon = new GameObject("Moon").AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.color = Pal.H("9FA8E8");
-            moon.intensity = 0.55f;
+            moon.intensity = 0.85f;
             moon.shadows = LightShadows.Soft;
             moon.shadowStrength = 0.75f;
             moon.transform.rotation = Quaternion.Euler(58f, -35f, 0f);
@@ -421,7 +421,7 @@ namespace DungeonDraft
             var spots = Spots(c.mon.count);
             for (int i = 0; i < c.mon.count; i++)
             {
-                var a = Actor.Make(MonsterMesh(c.mon.art, c.mon.skin), lit, Cell(p) + spots[i], 180f, boardRoot);
+                var a = Actor.Make(MonsterMesh(c.mon.art, c.mon.skin), lit, Cell(p) + spots[i], 180f, boardRoot, c.boss ? 1.15f : 1.3f);
                 a.floating = c.mon.art == 7;
                 if (c.mon.mimic) a.gameObject.SetActive(false); // the mimic hides as a chest in the room art until it springs
                 list.Add(a);
@@ -452,7 +452,7 @@ namespace DungeonDraft
         /// <summary>Spawns the monsters of a fight (used when a fight's list differs from the room's idle figures).</summary>
         public Actor SpawnFoe(Vector2Int p, int art, Color skin, Vector3 offset)
         {
-            var a = Actor.Make(MonsterMesh(art, skin), lit, Cell(p) + offset, 180f, boardRoot, art >= 8 ? 1f : 1f);
+            var a = Actor.Make(MonsterMesh(art, skin), lit, Cell(p) + offset, 180f, boardRoot, art >= 8 ? 1.15f : 1.3f);
             a.floating = art == 7;
             a.Spawn();
             if (!monsters.TryGetValue(p, out var l)) { l = new List<Actor>(); monsters[p] = l; }
@@ -465,8 +465,8 @@ namespace DungeonDraft
             if (hero != null) Destroy(hero.gameObject);
             var mb = new MB();
             Art.Hero(mb, h);
-            hero = Actor.Make(mb.ToMesh("hero"), lit, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot, 1.1f);
-            heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.45f, 0.1f), Pal.H("FFB868"), 1.6f, 1.2f, true);
+            hero = Actor.Make(mb.ToMesh("hero"), lit, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot, 1.45f);
+            heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
         }
 
         public void HideHero() { if (hero != null) { Destroy(hero.gameObject); hero = null; } }
@@ -630,14 +630,14 @@ namespace DungeonDraft
             acGo.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
             var key = new GameObject("ArtKey").AddComponent<Light>();
             key.type = LightType.Directional;
-            key.intensity = 1.05f;
+            key.intensity = 0.85f;
             key.color = Pal.H("FFE2C0");
             key.cullingMask = 1 << layer;
             key.shadows = LightShadows.None;
             key.transform.rotation = Quaternion.Euler(50f, -60f, 0f);
             var fill = new GameObject("ArtFill").AddComponent<Light>();
             fill.type = LightType.Directional;
-            fill.intensity = 0.35f;
+            fill.intensity = 0.3f;
             fill.color = Pal.H("8090FF");
             fill.cullingMask = 1 << layer;
             fill.shadows = LightShadows.None;
@@ -673,7 +673,9 @@ namespace DungeonDraft
                 ac.Render();
                 ac.targetTexture = null;
                 cardArt[id] = rt;
-                Destroy(go);
+                var used = go.GetComponent<MeshFilter>().sharedMesh;
+                DestroyImmediate(go);
+                DestroyImmediate(used);
             }
             RenderSettings.fog = fog;
             Destroy(rig);

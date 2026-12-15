@@ -57,7 +57,7 @@ namespace DungeonDraft
         bool inFight;
         string fightTitle;
         Vector2Int heroCell, prevCell;
-        int shownHp, shownMax, shownGold;
+        int shownHp, shownMax, shownGold, shownLevel = 1;
         bool skipping;
         float walkSpeed = 1f;
 
@@ -234,6 +234,8 @@ namespace DungeonDraft
             if (!CanGo) return;
             sfx.Play("door");
             run.hand.Clear();
+            shownLevel = run.level;
+            shownGold = run.gold;
             var sim = new Sim(run, board, meta);
             sim.Run(route);
             evs = sim.events;
@@ -369,6 +371,9 @@ namespace DungeonDraft
             }
         }
 
+        /// <summary>A sideways shift in screen terms (the camera looks straight down the board's Z axis).</summary>
+        static Vector3 SideOffset(float x) => new Vector3(x, 0f, 0f);
+
         Actor FoeAt(int idx) => idx >= 0 && idx < foes.Count ? foes[idx] : null;
 
         Vector3 Above(Actor a, float h = 0.45f) => a != null ? a.transform.position + Vector3.up * h : Diorama.Cell(heroCell) + Vector3.up * h;
@@ -427,7 +432,7 @@ namespace DungeonDraft
                     var f = FoeAt(e.idx);
                     if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
-                    Float(Above(f), "-" + e.a, new Color(1f, 0.95f, 0.8f), 1.1f);
+                    Float(Above(f) + SideOffset(0.13f), "-" + e.a, new Color(1f, 0.95f, 0.8f), 1.1f);
                     sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
                     sfx.Play("hit", 0.6f, Random.Range(0.9f, 1.1f));
                     dio.shake = Mathf.Max(dio.shake, 0.15f);
@@ -446,7 +451,7 @@ namespace DungeonDraft
                     var f = FoeAt(e.idx);
                     if (f != null) f.Lunge(hero.transform.position - f.transform.position);
                     hero.Hit(Pal.H("FF3030"));
-                    Float(Above(hero), "-" + e.a, Pal.H("FF5050"), 1.15f);
+                    Float(Above(hero) + SideOffset(-0.13f), "-" + e.a, Pal.H("FF5050"), 1.15f);
                     sfx.Play("hurt", 0.6f, Random.Range(0.9f, 1.1f));
                     dio.shake = Mathf.Max(dio.shake, 0.3f);
                     return 0.42f;
@@ -510,6 +515,7 @@ namespace DungeonDraft
                     Float(Above(hero, 0.55f), "+" + e.a + " XP", Pal.H("B48CFF"), 0.75f);
                     return 0.18f;
                 case EvKind.LevelUp:
+                    shownLevel = e.a;
                     Float(Above(hero, 0.8f), "LEVEL " + e.a + "!", Pal.H("FFE070"), 1.5f, true);
                     sfx.Play("level");
                     return 0.8f;
