@@ -52,6 +52,7 @@ namespace DungeonDraft
         public string phase = "build";          // build, reward, camp
         public List<string> deck = new List<string>();
         public List<string> hand = new List<string>();
+        public List<string> placed = new List<string>();   // rooms already on this floor's grid: "x,y,id" (kept if the app closes mid-build)
         public string[] gear = { "", "", "" };
         public List<string> pack = new List<string>();
         public List<string> perks = new List<string>();
@@ -196,6 +197,7 @@ namespace DungeonDraft
             int n = GameInfo.HandSize + (meta.Has("perk:hand") ? 1 : 0) + extraDraw;
             extraDraw = 0;
             for (int i = 0; i < pool.Count && hand.Count < n; i++) hand.Add(pool[i]);
+            placed.Clear();
             // a hand needs enough rooms to reach the exit (3 in a straight line)
             phase = "build";
         }

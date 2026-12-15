@@ -138,11 +138,191 @@ namespace DungeonDraft
                 yield return Shot("end", 1.0f);
             }
 
+            yield return ExtraShots();
+            yield return Soak(6);
+
             var report = new List<string> { "screens: " + shotN, "errors: " + shotLog.Count };
+            report.AddRange(soakLog);
             report.AddRange(shotLog);
             File.WriteAllLines(Path.Combine(shotDir, "log.txt"), report);
             RunState.Clear();
             Application.Quit();
+        }
+
+        readonly List<string> soakLog = new List<string>();
+
+        void Fail(string what) { shotLog.Add("CHECK FAILED: " + what); }
+
+        /// <summary>Screens the first tour misses: every card picture, legendary gear, all heroes, combos, mimic, nest and the Lich King.</summary>
+        IEnumerator ExtraShots()
+        {
+            meta = new Meta { seenHelp = true, souls = 200 };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            ShowTitle();
+            scr = Scr.Heroes;
+            yield return Shot("heroes_unlocked");
+
+            run = RunState.New(Db.Heroes[1], meta, 777);
+            run.deck.Clear();
+            foreach (var c in Db.CardList) run.deck.Add(c.id);
+            EnterCamp(true);
+            deckView = true;
+            yield return Shot("gallery_all_cards");
+            deckView = false;
+            run.deck.Clear();
+            run.deck.AddRange(Db.Hero("cleric").deck);
+            run.gear[0] = "holy_mace"; run.gear[1] = "warden_crown"; run.gear[2] = "vampire_fang";
+            run.pack.Clear();
+            run.pack.AddRange(new[] { "greataxe", "silk_cloak", "greedy_ring", "feather_boots" });
+            run.hp = run.MaxHp / 2; run.gold = 60;
+            yield return Shot("camp_legendary");
+            gearPopSlot = 2;
+            yield return Shot("gear_legendary");
+            gearPopSlot = -1;
+
+            // combos, a mimic and a nest
+            run.floor = 3;
+            BeginFloor(true);
+            run.hand.Clear();
+            run.hand.AddRange(new[] { "goblin_den", "goblin_den", "skeleton_crypt", "library", "gas_vent", "mimic_hall", "gem_vein" });
+            Place("goblin_den", 1, 1); Place("goblin_den", 1, 2); Place("skeleton_crypt", 1, 3); Place("library", 0, 3);
+            Place("gas_vent", 2, 1); Place("mimic_hall", 0, 2); Place("gem_vein", 2, 2);
+            yield return Shot("combos_built", 1.0f);
+            if (board.Combos().Count < 4) Fail("expected at least 4 combos, got " + board.Combos().Count);
+            Go();
+            yield return WaitWalk(60f, "combos_walk", 1.6f);
+            if (scr == Scr.Reward) { yield return Shot("combos_reward"); }
+
+            // the Lich King
+            run = RunState.New(Db.Heroes[2], meta, 99);
+            run.floor = 10;
+            run.baseMaxHp = 120; run.hp = 120; run.baseAtk = 14; run.baseDef = 5; run.level = 8;
+            run.gear[0] = "greataxe"; run.gear[1] = "chainmail"; run.gear[2] = "bloodstone";
+            BeginFloor(true);
+            yield return Shot("lich_floor", 1.5f);
+            AutoBuild();
+            Go();
+            yield return WaitWalk(120f, "lich_walk", 3f);
+            yield return Shot("after_lich", 1.5f);
+        }
+
+        void Place(string id, int x, int y)
+        {
+            int i = run.hand.IndexOf(id);
+            var p = new Vector2Int(x, y);
+            if (i < 0 || !board.CanPlace(p)) { Fail("could not place " + id + " at " + p); return; }
+            PlaceCard(i, p);
+        }
+
+        /// <summary>Plays whole runs on its own, fast, with random choices, checking the game's state after every step.</summary>
+        IEnumerator Soak(int runs)
+        {
+            meta = new Meta { seenHelp = true, souls = 500 };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            Time.timeScale = 4f;
+            var rnd = new System.Random(12345);
+            int wins = 0, floors = 0;
+            for (int k = 0; k < runs; k++)
+            {
+                RunState.Clear();
+                run = RunState.New(Db.Heroes[k % Db.Heroes.Count], meta, 1000 + k * 17);
+                BeginFloor(true);
+                int guardFloors = 0;
+                while (scr != Scr.End && guardFloors++ < 15)
+                {
+                    // ---- build: random rooms, sometimes take one back, sometimes save, quit and continue ----
+                    if (scr != Scr.Build) { Fail("expected build screen, got " + scr); break; }
+                    int tries = 0;
+                    while (run.hand.Count > 0 && tries++ < 40)
+                    {
+                        var spots = new List<Vector2Int>();
+                        for (int x = 0; x < GameInfo.GridW; x++) for (int y = 0; y < GameInfo.GridH; y++) if (board.CanPlace(new Vector2Int(x, y))) spots.Add(new Vector2Int(x, y));
+                        if (spots.Count == 0) break;
+                        // place curses first, otherwise a random card; leave some cards out at random
+                        int ci = run.hand.FindIndex(id => Db.Cards[id].type == CardType.Curse);
+                        if (ci < 0) { if (board.ReachesExit() && rnd.NextDouble() < 0.3) break; ci = rnd.Next(run.hand.Count); }
+                        PlaceCard(ci, spots[rnd.Next(spots.Count)]);
+                        if (rnd.NextDouble() < 0.1 && board.Count > 0) Undo();
+                    }
+                    if (rnd.NextDouble() < 0.3)
+                    {
+                        int before = board.Count, handBefore = run.hand.Count;
+                        run.Save();
+                        ShowTitle();
+                        ContinueRun();
+                        if (board.Count != before || run.hand.Count != handBefore) Fail("save/continue mid-build changed the floor: rooms " + before + "->" + board.Count + ", hand " + handBefore + "->" + run.hand.Count);
+                    }
+                    if (!board.ReachesExit())
+                    {
+                        // the random layout missed the exit: take rooms back and build a straight path
+                        while (board.Count > 0) Undo();
+                        foreach (var p in new[] { new Vector2Int(1, 1), new Vector2Int(1, 2), new Vector2Int(1, 3) })
+                            if (run.hand.Count > 0 && board.CanPlace(p)) PlaceCard(0, p);
+                    }
+                    while (CursesLeft())
+                    {
+                        int ci = run.hand.FindIndex(id => Db.Cards[id].type == CardType.Curse);
+                        bool ok = false;
+                        for (int x = 0; x < GameInfo.GridW && !ok; x++) for (int y = 0; y < GameInfo.GridH && !ok; y++) if (board.CanPlace(new Vector2Int(x, y))) { PlaceCard(ci, new Vector2Int(x, y)); ok = true; }
+                        if (!ok) { Fail("no room left for a curse"); break; }
+                    }
+                    if (!CanGo) { Fail("can't go on floor " + run.floor + " (exit " + board.ReachesExit() + ", hand " + run.hand.Count + ")"); break; }
+                    int hpCheck = run.hp;
+                    Go();
+                    if (evs == null || evs.Count == 0) { Fail("no events after Go"); break; }
+                    var last = evs[evs.Count - 1].kind;
+                    if (!res.died && last != EvKind.Exit) Fail("hero didn't reach the exit, last event " + last);
+                    if (res.died && last != EvKind.HeroDie) Fail("died but last event " + last);
+                    skipping = true;
+                    float t = 0f;
+                    while (scr == Scr.Walk && t < 90f) { t += Time.unscaledDeltaTime; yield return null; }
+                    if (scr == Scr.Walk) { Fail("walk stuck on floor " + run.floor); break; }
+                    floors++;
+                    if (scr == Scr.End) { if (endWon) wins++; soakLog.Add("soak run " + (k + 1) + " " + run.H.name + ": " + (endWon ? "won" : "died on floor " + endFloor + " to " + endKiller)); break; }
+                    Check("after floor " + run.floor);
+
+                    // ---- reward ----
+                    if (scr == Scr.Reward && rewardStep == 0) RewardPicked(rnd.NextDouble() < 0.2 || run.offer.Count == 0 ? null : run.offer[rnd.Next(run.offer.Count)]);
+                    int pg = 0;
+                    while (scr == Scr.Reward && pg++ < 10) { if (run.perkOffer.Count == 0) { Fail("reward screen with no perk offer"); break; } PerkPicked(run.perkOffer[rnd.Next(run.perkOffer.Count)]); }
+                    if (scr != Scr.Camp) { Fail("expected camp, got " + scr); break; }
+
+                    // ---- camp: random shopping, gear, removal; save and continue ----
+                    while (run.hp < run.MaxHp * 0.8f && run.gold >= run.HealPrice) Rest();
+                    for (int i = run.pack.Count - 1; i >= 0; i--)
+                    {
+                        if (rnd.NextDouble() < 0.6) run.Equip(i); else if (rnd.NextDouble() < 0.5) run.SellPack(i);
+                    }
+                    if (run.shop.Count > 0 && rnd.NextDouble() < 0.6) BuyGear(rnd.Next(run.shop.Count));
+                    if (run.shopCards.Count > 0 && rnd.NextDouble() < 0.4) BuyCard(rnd.Next(run.shopCards.Count));
+                    if (rnd.NextDouble() < 0.4 && !run.removedCard && run.gold >= RunState.RemovePrice && run.deck.Count > 8) RemoveCard(rnd.Next(run.deck.Count));
+                    if (rnd.NextDouble() < 0.4 && run.Eq(Slot.Trinket) != null && run.pack.Count < GameInfo.PackSize) run.Unequip(Slot.Trinket);
+                    Check("camp floor " + run.floor);
+                    run.Save();
+                    var back = RunState.Load();
+                    if (back == null || JsonUtility.ToJson(back) != JsonUtility.ToJson(run)) Fail("save/load changed the run");
+                    if (rnd.NextDouble() < 0.5) { ShowTitle(); ContinueRun(); if (scr != Scr.Camp) Fail("continue from camp went to " + scr); }
+                    yield return null;
+                    Descend();
+                    yield return null;
+                }
+                if (k == 0) yield return Shot("soak_end_run1", 0.3f);
+            }
+            Time.timeScale = 1f;
+            soakLog.Insert(0, "soak: " + runs + " runs, " + floors + " floors played, " + wins + " wins");
+        }
+
+        void Check(string where)
+        {
+            if (run == null) return;
+            if (run.hp < 0 || run.hp > run.MaxHp) Fail(where + ": hp " + run.hp + "/" + run.MaxHp);
+            if (run.gold < 0) Fail(where + ": gold " + run.gold);
+            if (run.pack.Count > GameInfo.PackSize) Fail(where + ": pack " + run.pack.Count);
+            if (run.deck.Count < 8) Fail(where + ": deck " + run.deck.Count);
+            foreach (var id in run.deck) if (!Db.Cards.ContainsKey(id)) Fail(where + ": unknown card " + id);
+            foreach (var id in run.pack) if (!Db.Gear.ContainsKey(id)) Fail(where + ": unknown gear " + id);
+            for (int i = 0; i < 3; i++) { var g = run.Eq((Slot)i); if (g != null && (int)g.slot != i) Fail(where + ": " + g.id + " in wrong slot"); }
+            if (run.xp < 0 || run.xp >= run.XpNeed) Fail(where + ": xp " + run.xp + "/" + run.XpNeed);
         }
     }
 }

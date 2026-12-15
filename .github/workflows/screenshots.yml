@@ -48,7 +48,7 @@ jobs:
           EXE=$(find build/StandaloneLinux64 -maxdepth 1 -type f -name 'DungeonDraft*' ! -name '*.so' | head -1)
           echo "player: $EXE"
           mkdir -p shots
-          timeout 420 xvfb-run -a -s "-screen 0 540x1170x24" "$EXE" -screen-width 540 -screen-height 1170 -screen-fullscreen 0 -force-glcore -logFile "$PWD/shots/player.log" -ddshots "$PWD/shots" || echo "player exit code $?"
+          timeout 1200 xvfb-run -a -s "-screen 0 540x1170x24" "$EXE" -screen-width 540 -screen-height 1170 -screen-fullscreen 0 -force-glcore -logFile "$PWD/shots/player.log" -ddshots "$PWD/shots" || echo "player exit code $?"
           ls -la shots
 
       - name: Upload screenshots

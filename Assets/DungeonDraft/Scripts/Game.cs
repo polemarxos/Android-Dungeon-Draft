@@ -148,7 +148,7 @@ namespace DungeonDraft
             {
                 case "reward": EnterReward(false); break;
                 case "camp": EnterCamp(false); break;
-                default: BeginFloor(run.hand.Count == 0); break;
+                default: BeginFloor(run.hand.Count == 0 && (run.placed == null || run.placed.Count == 0)); break;
             }
         }
 
@@ -156,6 +156,7 @@ namespace DungeonDraft
         {
             board = new Board { boss = run.BossId };
             if (redraw) run.DrawHand(meta);
+            else RestorePlacements();
             run.phase = "build";
             run.Save();
             sel = -1;
@@ -171,6 +172,27 @@ namespace DungeonDraft
             Banner(run.floor == GameInfo.Floors ? "Final floor" : "Floor " + run.floor, run.BossFloor ? "A boss waits at the exit" : "Danger target " + run.DangerTarget);
             if (run.BossFloor) sfx.Play("roar", 0.5f);
             else sfx.Play("door", 0.6f);
+        }
+
+        /// <summary>Rebuilds the grid from the saved placements (the app was closed in the middle of building).</summary>
+        void RestorePlacements()
+        {
+            if (run.placed == null) { run.placed = new List<string>(); return; }
+            foreach (var s in run.placed)
+            {
+                var parts = s.Split(',');
+                if (parts.Length != 3 || !int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y) || !Db.Cards.ContainsKey(parts[2])) continue;
+                var p = new Vector2Int(x, y);
+                if (board.CanPlace(p)) board.Place(p, parts[2]);
+                else run.hand.Add(parts[2]); // shouldn't happen; never lose the card
+            }
+            SyncPlacements();
+        }
+
+        void SyncPlacements()
+        {
+            run.placed.Clear();
+            foreach (var p in board.order) run.placed.Add(p.x + "," + p.y + "," + board.At(p));
         }
 
         void RefreshPlan()
@@ -200,6 +222,7 @@ namespace DungeonDraft
             }
             board.Place(cell, run.hand[handIdx]);
             run.hand.RemoveAt(handIdx);
+            SyncPlacements();
             sel = -1;
             sfx.Play("place");
             dio.SyncBoard(board);
@@ -214,6 +237,7 @@ namespace DungeonDraft
             if (!board.CanRemove(cell)) { Toast("Other rooms are linked through this one"); return; }
             string id = board.Remove(cell);
             run.hand.Add(id);
+            SyncPlacements();
             sfx.Play("undo");
             dio.ClearMonsters(cell);
             dio.SyncBoard(board);
@@ -234,6 +258,7 @@ namespace DungeonDraft
             if (!CanGo) return;
             sfx.Play("door");
             run.hand.Clear();
+            run.placed.Clear();
             shownLevel = run.level;
             shownGold = run.gold;
             var sim = new Sim(run, board, meta);
