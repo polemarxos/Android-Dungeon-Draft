@@ -223,3 +223,23 @@ Each hero has a different starting deck of 10 cards.
   - DEF: +1 every 4 floors.
 - **Balance check:** a bot playing 400 runs with random card picks, starting Rogue with no unlocks, wins about 20%. Deaths are spread across floors, with peaks at the two bosses.
 - **Screenshot tour:** a second workflow builds a Linux version that plays itself through every screen and uploads screenshots and an error log as an artifact. It's used to check graphics and layout without a phone.
+
+## Roadmap decisions (15 Dec 2026)
+
+- **Souls economy (0.2.0):**
+  - Sanctum: 10 levelled upgrades.
+  - Cosmetics: tile styles, card frames, hero colours.
+  - Ascension 1–10, each level adds a modifier and +10% souls.
+  - Target is 100+ runs to own everything: about 14,200 souls in total (unlocks 2,120, Sanctum 6,970, cosmetics 5,100).
+  - The old perk unlocks were migrated to Sanctum levels.
+- **Combo learning (0.3.0):**
+  - Live hints when a card is selected.
+  - Each card's info lists its combos.
+  - Combo book with ??? entries, +10 souls per new combo found.
+  - Guided first floor for the Rogue.
+- **Out of beta** in Agora from 0.3.0.
+- **Next, in this order:**
+  1. More acts (30-floor runs: Crypt, Sewers, Ice Caves) and Endless Abyss with an Agora leaderboard.
+  2. Event rooms and elite monsters, + card upgrades at the Blacksmith, the Mage hero, achievements.
+  3. Online play on the user's Oracle Cloud server: Party run for 2–4 players (shared-hand draft onto a shared grid, heroes walk together) and Duel builders (versus). Uses a deterministic simulation, so only moves are sent.
+- **Store screenshots:** hub/screens/1–5.jpg, refreshed by every clean screenshot tour. Agora's entry points there.
