@@ -43,7 +43,7 @@ namespace DungeonDraft
                 b.centre = new Vector3(Random.Range(-0.4f, 0.4f), 0f, Random.Range(1.2f, 3f));
                 b.radiusX = Random.Range(2.2f, 2.9f);
                 b.radiusZ = Random.Range(2.4f, 3.4f);
-                b.height = Random.Range(1.1f, 1.7f);
+                b.height = Random.Range(2.6f, 3.2f);
                 b.speed = Random.Range(0.35f, 0.6f) * (Random.value < 0.5f ? -1f : 1f);
                 b.phase = Random.Range(0f, 6.28f);
                 b.nextSwoop = Random.Range(4f, 14f);
@@ -73,10 +73,13 @@ namespace DungeonDraft
             if (swoop >= 0f)
             {
                 swoop += dt / 2.2f;
-                p.y -= Mathf.Sin(Mathf.Clamp01(swoop) * Mathf.PI) * (height - 0.45f);
-                p.x *= 1f - Mathf.Sin(Mathf.Clamp01(swoop) * Mathf.PI) * 0.55f;
+                p.y -= Mathf.Sin(Mathf.Clamp01(swoop) * Mathf.PI) * (height - 2.0f);
+                p.x *= 1f - Mathf.Sin(Mathf.Clamp01(swoop) * Mathf.PI) * 0.3f;
                 if (swoop >= 1f) swoop = -1f;
             }
+            // never fly through the camera's view up close
+            var cam = Camera.main;
+            if (cam != null && (cam.transform.position - p).sqrMagnitude < 2.25f) p.y += 1.5f;
             var prev = transform.localPosition;
             transform.localPosition = p;
             var d = p - prev;

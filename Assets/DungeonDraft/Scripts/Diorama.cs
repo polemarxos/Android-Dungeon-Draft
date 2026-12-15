@@ -671,20 +671,20 @@ namespace DungeonDraft
                 if (camMode == CamMode.Fight)
                 {
                     var side = Vector3.Cross(Vector3.up, fightAxis) * fightSide;
-                    float d = 1.05f + fightBoss * 0.45f - punch * 0.35f;
-                    // three-quarter view: mostly from the side, a little from behind the hero
-                    wantPos = fightMid + (side * 0.85f - fightAxis * 0.5f).normalized * d + Vector3.up * (0.62f + fightBoss * 0.3f);
+                    float d = 1.55f + fightBoss * 0.5f - punch * 0.4f;
+                    // high three-quarter view: from the side and behind the hero, looking down so nobody blocks the shot
+                    wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.25f + fightBoss * 0.35f);
                     var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f);
                     wantRot = Quaternion.LookRotation(look - wantPos);
-                    wantFov = 44f - punch * 8f;
+                    wantFov = 42f - punch * 7f;
                 }
                 else
                 {
                     var fwd = Quaternion.Euler(0, headingYaw, 0) * Vector3.forward;
-                    wantPos = h - fwd * (1.15f - punch * 0.3f) + Vector3.up * 0.95f;
-                    var look = h + fwd * 0.75f + Vector3.up * 0.12f;
+                    wantPos = h - fwd * (1.7f - punch * 0.4f) + Vector3.up * 1.45f;
+                    var look = h + fwd * 0.8f + Vector3.up * 0.1f;
                     wantRot = Quaternion.LookRotation(look - wantPos);
-                    wantFov = 50f - punch * 8f;
+                    wantFov = 46f - punch * 7f;
                 }
             }
             blend = Mathf.Min(1f, blend + dt * 0.9f);
@@ -705,6 +705,9 @@ namespace DungeonDraft
                 var subject = camMode == CamMode.Fight ? fightMid + Vector3.up * 0.2f : (hero != null ? hero.transform.position + Vector3.up * 0.25f : camPos);
                 post.focus = Vector3.Distance(camPos, subject);
             }
+            bool overlays = followBlend < 0.5f;
+            if (combosR != null) combosR.enabled = overlays;
+            if (routeR != null) routeR.enabled = overlays;
             cam.fieldOfView = camFov;
             cam.nearClipPlane = camMode == CamMode.Board ? 0.2f : 0.05f;
             cam.transform.rotation = camRot;
