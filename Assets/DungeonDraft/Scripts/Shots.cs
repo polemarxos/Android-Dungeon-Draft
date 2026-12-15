@@ -28,6 +28,7 @@ namespace DungeonDraft
                     if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
                         shotLog.Add(type + ": " + msg + "\n" + stack);
                 };
+                SetGraphics(true);   // the tour (and the store pictures) show the High look
                 StartCoroutine(ShotTour());
             }
         }
@@ -261,6 +262,11 @@ namespace DungeonDraft
             Go();
             yield return WaitWalk(120f, "lich_walk", 3f);
             yield return Shot("after_lich", 1.5f);
+            // the Low graphics setting must still look right
+            SetGraphics(false);
+            yield return Shot("graphics_low", 1.5f);
+            SetGraphics(true);
+            yield return Shot("graphics_high_again", 1.5f);
         }
 
         void Place(string id, int x, int y)

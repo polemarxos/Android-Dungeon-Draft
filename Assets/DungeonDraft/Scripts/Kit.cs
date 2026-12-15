@@ -275,7 +275,7 @@ namespace DungeonDraft
                 case 5: return new CharSpec { path = "QM/Orc", tex = MonsterTex, kind = "big", height = 0.62f, attack = "Weapon" };
                 case 7: return new CharSpec { path = "QM/Wraith", tex = MonsterTex, kind = "fly", height = 0.5f, rim = new Color(0.6f, 0.7f, 1f, 0.7f), emit = new Color(0.25f, 0.2f, 0.5f, 0.6f) };
                 case 8: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.82f, weaponR = "KK/Weapons/Skeleton_Axe", weaponL = "KK/Weapons/Skeleton_Shield_Large_A", tint = Pal.H("F2E6C8"), rim = new Color(1f, 0.55f, 0.25f, 0.6f), attack = "1H_Melee_Attack_Chop" };
-                case 9: return new CharSpec { path = "KK/Chars/Skeleton_Mage", tex = SkeletonTex, kind = "kks", height = 0.8f, weaponR = "KK/Weapons/Skeleton_Staff", tint = Pal.H("C8B0F0"), rim = new Color(0.75f, 0.45f, 1f, 0.8f), emit = new Color(0.3f, 0.1f, 0.5f, 0.35f), attack = "Spellcast_Shoot" };
+                case 9: return new CharSpec { path = "KK/Chars/Skeleton_Mage", tex = SkeletonTex, kind = "kks", height = 0.7f, weaponR = "KK/Weapons/Skeleton_Staff", tint = Pal.H("C8B0F0"), rim = new Color(0.75f, 0.45f, 1f, 0.8f), emit = new Color(0.3f, 0.1f, 0.5f, 0.35f), attack = "Spellcast_Shoot" };
                 case 10: return new CharSpec { path = "KK/Chars/Skeleton_Minion", tex = SkeletonTex, kind = "kks", height = 0.42f, weaponR = "KK/Weapons/Skeleton_Blade", rim = new Color(0.6f, 0.85f, 1f, 0.35f) };
                 default: return null; // 6: the mimic stays a code-built chest with teeth
             }

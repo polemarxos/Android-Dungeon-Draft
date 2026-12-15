@@ -348,7 +348,7 @@ namespace DungeonDraft
                 kg.transform.SetParent(envRoot, false);
                 kg.AddComponent<MeshFilter>().sharedMesh = kk.Build();
                 var kr = kg.AddComponent<MeshRenderer>();
-                kr.sharedMaterials = new[] { Kit.Mat(Kit.DungeonTex, Pal.H("B8B0C8")), Kit.Mat(Kit.DungeonTex) };
+                kr.sharedMaterials = new[] { Kit.Mat(Kit.DungeonTex, Pal.H("6E6878")), Kit.Mat(Kit.DungeonTex, new Color(0.85f, 0.82f, 0.8f)) };
                 kr.shadowCastingMode = ShadowCastingMode.On;
                 foreach (var l in kk.lights) AddLight(kg.transform, l.pos, l.col, l.range, l.intensity, l.flicker);
                 foreach (var f in kk.fx) Fx.Attach(kg.transform, f.pos, f.kind);

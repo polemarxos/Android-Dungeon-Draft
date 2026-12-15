@@ -195,14 +195,14 @@ namespace DungeonDraft
         static Db()
         {
             // ---------- Monster rooms ----------
-            C("rat_nest", "Rat Nest", CardType.Monster, 1, "3 rats attack together. Weak alone, nasty in a pack.",
-                new MonsterDef { name = "Rat", hp = 3, atk = 1, def = 0, spd = 4, count = 3, xp = 2, gold = 3, skin = Pal.H("7A6A60"), art = 0 });
+            C("rat_nest", "Slime Nest", CardType.Monster, 1, "3 slimes attack together. Weak alone, nasty in a pack.",
+                new MonsterDef { name = "Slime", hp = 3, atk = 1, def = 0, spd = 4, count = 3, xp = 2, gold = 3, skin = Pal.H("7A6A60"), art = 0 });
             C("goblin_den", "Goblin Den", CardType.Monster, 2, "A goblin with a rusty blade.",
                 new MonsterDef { name = "Goblin", hp = 8, atk = 3, def = 0, spd = 3, xp = 4, gold = 6, skin = Pal.H("5E9E3A"), art = 1 });
             C("skeleton_crypt", "Skeleton Crypt", CardType.Monster, 2, "Undead. Bones rattle out of an old coffin.",
                 new MonsterDef { name = "Skeleton", hp = 10, atk = 3, def = 1, spd = 2, undead = true, xp = 5, gold = 5, skin = Pal.H("E4DFCF"), art = 2 });
-            C("spider_lair", "Spider Lair", CardType.Monster, 2, "Its bite poisons: 1 damage in each of the next 3 rooms.",
-                new MonsterDef { name = "Spider", hp = 7, atk = 2, def = 0, spd = 5, poison = true, xp = 4, gold = 4, skin = Pal.H("2B2430"), art = 3 });
+            C("spider_lair", "Venom Lair", CardType.Monster, 2, "Its bite poisons: 1 damage in each of the next 3 rooms.",
+                new MonsterDef { name = "Venom Toad", hp = 7, atk = 2, def = 0, spd = 5, poison = true, xp = 4, gold = 4, skin = Pal.H("2B2430"), art = 3 });
             C("ghoul_pit", "Ghoul Pit", CardType.Monster, 3, "Undead. Heals 2 HP every round.",
                 new MonsterDef { name = "Ghoul", hp = 14, atk = 4, def = 1, spd = 2, undead = true, regen = 2, xp = 7, gold = 8, skin = Pal.H("7F9C83"), art = 4 });
             C("orc_barracks", "Orc Barracks", CardType.Monster, 4, "A huge orc. Hits hard, pays well.",
@@ -251,7 +251,7 @@ namespace DungeonDraft
             G("greataxe", "Greataxe", Slot.Weapon, Rarity.Rare, 6, 0, 0, -2, "Huge hits, slow swings.", 32);
             G("leather_vest", "Leather Vest", Slot.Armor, Rarity.Common, 0, 1, 5, 0, "Light and quiet.", 14);
             G("chainmail", "Chainmail", Slot.Armor, Rarity.Rare, 0, 3, 0, -1, "Heavy rings of steel.", 30);
-            G("silk_cloak", "Spider-silk Cloak", Slot.Armor, Rarity.Rare, 0, 1, 3, 0, "Immune to poison.", 26);
+            G("silk_cloak", "Toadhide Cloak", Slot.Armor, Rarity.Rare, 0, 1, 3, 0, "Immune to poison.", 26);
             G("lockpick", "Lockpick", Slot.Trinket, Rarity.Common, 0, 0, 0, 0, "Vault and Relic traps don't trigger.", 16);
             G("lucky_coin", "Lucky Coin", Slot.Trinket, Rarity.Common, 0, 0, 0, 0, "+25% gold.", 16);
             G("bloodstone", "Bloodstone", Slot.Trinket, Rarity.Rare, 0, 0, 0, 0, "Heal 2 after every won fight.", 28);

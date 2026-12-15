@@ -50,10 +50,10 @@ Every card has a **cost**: the danger it adds to the floor. Each floor has a **d
 
 | Card | Monster | HP/ATK/DEF | Reward |
 |---|---|---|---|
-| Rat Nest | 3 rats (fight each) | 3/1/0 | 2 XP, 3 gold |
+| Slime Nest | 3 slimes (fight each) | 3/1/0 | 2 XP, 3 gold |
 | Goblin Den | Goblin | 8/3/0 | 4 XP, 6 gold |
 | Skeleton Crypt | Skeleton (undead) | 10/3/1 | 5 XP, 5 gold |
-| Spider Lair | Spider, poisons (1 damage per room for 3 rooms) | 7/2/0 | 4 XP, 4 gold |
+| Venom Lair | Venom Toad, poisons (1 damage per room for 3 rooms) | 7/2/0 | 4 XP, 4 gold |
 | Ghoul Pit | Ghoul (undead), heals itself 2 per round | 14/4/1 | 7 XP, 8 gold |
 | Orc Barracks | Orc | 18/5/2 | 9 XP, 12 gold |
 | Mimic Hall | Looks like a Vault until the hero enters | 15/6/1 | 6 XP, gear drop |
