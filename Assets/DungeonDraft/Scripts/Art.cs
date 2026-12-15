@@ -20,6 +20,7 @@ namespace DungeonDraft
         static Color tStone = Pal.H("4B4553"), tLight = Pal.H("6A6375"), tDark = Pal.H("2E2A35"), tAccent = Pal.H("3F6A2E");
         static float tSmooth = 0.15f;
         static string tStyle = "tiles_crypt";
+        public static string TileStyle => tStyle;
 
         /// <summary>Picks the colours every tile is built with. Returns true if the style changed.</summary>
         public static bool SetTileStyle(string id)
@@ -113,6 +114,10 @@ namespace DungeonDraft
             var r = new System.Random(seed);
             switch (id)
             {
+                case "entrance_stairs":
+                    for (int i = 0; i < 4; i++)
+                        mb.Slab(new Vector3(0, 0.02f + i * 0.05f, -0.28f + i * 0.09f), new Vector3(0.5f, 0.05f, 0.1f), StoneLight, StoneDark);
+                    break;
                 case "entrance":
                     // stairs coming up from below
                     for (int i = 0; i < 4; i++)
@@ -317,6 +322,67 @@ namespace DungeonDraft
                     break;
             }
         }
+
+
+        // ---------------------------------------------------------------- glowing extras for KayKit rooms
+        public static void Portal(MB mb, Vector3 p, Color glow)
+        {
+            var dark = Pal.H("0A0812");
+            mb.Quad(p + new Vector3(-0.2f, 0.0f, 0.0f), p + new Vector3(0.2f, 0.0f, 0.0f), p + new Vector3(0.2f, 0.62f, 0.0f), p + new Vector3(-0.2f, 0.62f, 0.0f), dark, Vector3.back);
+            for (int i = 0; i < 5; i++)
+            {
+                float y0 = i * 0.1f, y1 = y0 + 0.1f;
+                var c = new Color(glow.r, glow.g, glow.b, 1f - (1f - glow.a) * (1f - i / 5f));
+                mb.Quad(p + new Vector3(-0.19f, y0, -0.01f), p + new Vector3(0.19f, y0, -0.01f), p + new Vector3(0.19f, y1, -0.01f), p + new Vector3(-0.19f, y1, -0.01f), Pal.Mul(c, 1f - i * 0.15f), Vector3.back);
+            }
+        }
+
+        public static void Orb(MB mb, Vector3 p, Color c)
+        {
+            mb.Mat(0.6f);
+            mb.Sphere(p, 0.065f, c, 10, 6);
+            mb.Mat(0.1f);
+        }
+
+        public static void Crystals(MB mb, System.Random r)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (float)r.NextDouble() * 6.28f, d = 0.1f + (float)r.NextDouble() * 0.28f;
+                Crystal(mb, new Vector3(Mathf.Cos(a) * d, 0.02f, Mathf.Sin(a) * d), 0.05f + (float)r.NextDouble() * 0.06f, (float)r.NextDouble() * 360f,
+                    i % 3 == 0 ? Pal.Glow("FF5FA8", 0.5f) : Pal.Glow("5FE3FF", 0.5f));
+            }
+        }
+
+        public static void Fountain(MB mb) => Room(mb, "fountain", 1);
+        public static void Forge(MB mb)
+        {
+            mb.Mat(0.5f, 0.8f);
+            mb.Box(new Vector3(0.1f, 0.06f, 0f), new Vector3(0.1f, 0.12f, 0.08f), Iron);
+            mb.Box(new Vector3(0.1f, 0.14f, 0f), new Vector3(0.22f, 0.05f, 0.1f), Iron);
+            mb.Mat(0.2f, 0f, 1f);
+            mb.Slab(new Vector3(-0.22f, 0.1f, 0.3f), new Vector3(0.28f, 0.2f, 0.2f), Stone, StoneDark);
+            mb.Mat(0.1f);
+            mb.Box(new Vector3(-0.22f, 0.205f, 0.3f), new Vector3(0.2f, 0.02f, 0.12f), Pal.Glow("FF6A1F", 0.7f));
+        }
+        public static void Bridge(MB mb, System.Random r) => Room(mb, "collapsing_bridge", r.Next());
+        public static void Runes(MB mb)
+        {
+            for (int i = 0; i < 3; i++)
+                Rune(mb, new Vector3(-0.25f + i * 0.25f, 0.02f, ((i % 2) - 0.5f) * 0.3f), Pal.Glow("B06AFF", 0.55f));
+        }
+        public static void Idol(MB mb)
+        {
+            mb.Mat(0.6f, 0.9f);
+            mb.Slab(new Vector3(0, 0.06f, 0.1f), new Vector3(0.2f, 0.12f, 0.2f), StoneDark, StoneDark);
+            mb.Cyl(new Vector3(0, 0.12f, 0.1f), 0.06f, 0.16f, 6, Gold, 0.04f);
+            mb.Sphere(new Vector3(0, 0.32f, 0.1f), 0.06f, Gold);
+            mb.Mat(0.1f);
+            mb.Box(new Vector3(-0.022f, 0.33f, 0.155f), new Vector3(0.02f, 0.015f, 0.01f), Pal.Glow("FF2A2A", 0.8f));
+            mb.Box(new Vector3(0.022f, 0.33f, 0.155f), new Vector3(0.02f, 0.015f, 0.01f), Pal.Glow("FF2A2A", 0.8f));
+            Rune(mb, new Vector3(0, 0.02f, -0.2f), Pal.Glow("B06AFF", 0.5f));
+        }
+        public static void Darkness(MB mb, System.Random r) => Room(mb, "darkness", r.Next());
 
         static void Torch(MB mb, Vector3 p)
         {

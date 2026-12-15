@@ -22,6 +22,41 @@ namespace DungeonDraft
         public bool floating;
         public float baseScale = 1f;
         public bool Dead => dieT >= 0f;
+        public Rig rig;
+        float busy;           // seconds left on a one-shot clip (attack, hit, spawn, cheer)
+        string loopClip;
+        float lastSpeed = -1f;
+        bool flashOn;
+
+        /// <summary>An actor driven by an animated model (KayKit / Quaternius) instead of a code-built mesh.</summary>
+        public static Actor MakeRig(Rig rig, Vector3 pos, float yaw, Transform parent)
+        {
+            var go = new GameObject("actor " + rig.root.name);
+            go.transform.SetParent(parent, false);
+            rig.root.transform.SetParent(go.transform, false);
+            rig.root.transform.localPosition = Vector3.zero;
+            var a = go.AddComponent<Actor>();
+            a.rig = rig;
+            a.mpb = new MaterialPropertyBlock();
+            a.home = a.from = a.to = pos;
+            a.yaw = a.yawTarget = yaw;
+            a.floating = rig.floating;
+            a.bob = Random.value * 6f;
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(0, yaw, 0);
+            a.loopClip = rig.idle;
+            return a;
+        }
+
+        void Clip(string c, float hold)
+        {
+            if (rig == null || !rig.Has(c)) return;
+            rig.Once(c, 0.08f, false);
+            busy = Mathf.Max(0.1f, Mathf.Min(hold, rig.anim[c].length));
+            loopClip = null;
+        }
+
+        public void Cheer() { if (rig != null && !Dead) Clip(rig.cheer, 1.6f); }
 
         public static Actor Make(Mesh mesh, Material mat, Vector3 pos, float yaw, Transform parent, float scale = 1f)
         {
@@ -57,30 +92,54 @@ namespace DungeonDraft
 
         public void Place(Vector3 p) { home = from = to = p; moveT = 1f; transform.localPosition = p; }
         public void Face(Vector3 dir) { if (dir.sqrMagnitude > 0.0001f) yawTarget = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg; }
-        public void Lunge(Vector3 dir) { lungeDir = dir.normalized; lungeT = 0f; Face(dir); }
-        public void Hit(Color c) { hitT = 0f; hitCol = c; }
-        public void Die() { if (dieT < 0f) dieT = 0f; }
-        public void Spawn() { spawnT = 0.0001f; transform.localScale = Vector3.zero; }
+        public void Lunge(Vector3 dir) { lungeDir = dir.normalized; lungeT = 0f; Face(dir); if (rig != null) Clip(rig.attack, 0.7f); }
+        public void Hit(Color c) { hitT = 0f; hitCol = c; if (rig != null && !Dead && busy <= 0.05f) Clip(rig.hit, 0.45f); }
+        public void Die()
+        {
+            if (dieT >= 0f) return;
+            dieT = 0f;
+            if (rig != null && rig.Has(rig.death)) { rig.anim.CrossFade(rig.death, 0.08f); busy = 99f; loopClip = null; }
+        }
+        public void Spawn()
+        {
+            if (rig != null && rig.Has(rig.spawn)) { Clip(rig.spawn, 1.2f); spawnT = 1f; return; }
+            spawnT = 0.0001f; transform.localScale = Vector3.zero;
+        }
 
         void Update()
         {
             float dt = Time.deltaTime * Speed;
             bob += dt * 4f;
             Vector3 p = home;
+            bool moving = moveT < 1f;
             if (moveT < 1f)
             {
                 moveT = Mathf.Min(1f, moveT + dt / moveDur);
-                float e = moveT * moveT * (3f - 2f * moveT);
+                float e = rig != null ? moveT : moveT * moveT * (3f - 2f * moveT);
                 p = Vector3.Lerp(from, to, e);
-                p.y += Mathf.Abs(Mathf.Sin(moveT * Mathf.PI * 2f)) * 0.04f;
+                if (rig == null) p.y += Mathf.Abs(Mathf.Sin(moveT * Mathf.PI * 2f)) * 0.04f;
             }
             if (lungeT < 1f)
             {
-                lungeT = Mathf.Min(1f, lungeT + dt / 0.28f);
-                p += lungeDir * Mathf.Sin(lungeT * Mathf.PI) * 0.14f;
+                lungeT = Mathf.Min(1f, lungeT + dt / (rig != null ? 0.4f : 0.28f));
+                p += lungeDir * Mathf.Sin(lungeT * Mathf.PI) * (rig != null ? 0.08f : 0.14f);
             }
             if (floating) p.y += 0.05f + Mathf.Sin(bob * 0.7f) * 0.025f;
-            float sc = baseScale * (1f + Mathf.Sin(bob) * 0.015f);
+            float sc = baseScale * (rig != null ? 1f : 1f + Mathf.Sin(bob) * 0.015f);
+            if (rig != null)
+            {
+                if (!Mathf.Approximately(lastSpeed, Speed)) { rig.SetSpeed(Speed); lastSpeed = Speed; }
+                if (dieT < 0f)
+                {
+                    busy -= dt;
+                    if (busy <= 0f)
+                    {
+                        string want = moving ? rig.walk : rig.idle;
+                        if (want != loopClip) { rig.Play(want, 0.15f); loopClip = want; }
+                    }
+                    else if (moving && rig.Has(rig.walk) && busy < 0.25f) { rig.Play(rig.walk, 0.2f); loopClip = rig.walk; busy = 0f; }
+                }
+            }
             if (spawnT > 0f && spawnT < 1f)
             {
                 spawnT = Mathf.Min(1f, spawnT + dt / 0.4f);
@@ -93,18 +152,40 @@ namespace DungeonDraft
             }
             if (dieT >= 0f)
             {
-                dieT = Mathf.Min(1f, dieT + dt / 0.6f);
-                p.y -= dieT * dieT * 0.25f;
-                sc *= 1f - dieT * 0.9f;
-                if (dieT >= 1f) { gameObject.SetActive(false); return; }
+                if (rig != null)
+                {
+                    // play the death clip, lie still a moment, then sink through the floor
+                    dieT = Mathf.Min(1f, dieT + dt / 2.0f);
+                    float k = Mathf.Clamp01((dieT - 0.55f) / 0.45f);
+                    p.y -= k * k * 0.3f;
+                    if (dieT >= 1f) { gameObject.SetActive(false); return; }
+                }
+                else
+                {
+                    dieT = Mathf.Min(1f, dieT + dt / 0.6f);
+                    p.y -= dieT * dieT * 0.25f;
+                    sc *= 1f - dieT * 0.9f;
+                    if (dieT >= 1f) { gameObject.SetActive(false); return; }
+                }
             }
             yaw = Mathf.MoveTowardsAngle(yaw, yawTarget, dt * 720f);
             transform.localPosition = p;
-            transform.localRotation = Quaternion.Euler(dieT >= 0f ? dieT * 70f : 0f, yaw, 0f);
+            transform.localRotation = Quaternion.Euler(dieT >= 0f && rig == null ? dieT * 70f : 0f, yaw, 0f);
             transform.localScale = Vector3.one * sc;
 
-            mpb.SetColor("_Flash", hitT < 1f ? new Color(hitCol.r, hitCol.g, hitCol.b, (1f - hitT) * 1.6f) : Color.clear);
-            mr.SetPropertyBlock(mpb);
+            bool flash = hitT < 1f;
+            if (!flash && !flashOn) return;
+            flashOn = flash;
+            var fc = flash ? new Color(hitCol.r, hitCol.g, hitCol.b, (1f - hitT) * 1.6f) : Color.clear;
+            if (rig != null)
+                foreach (var r in rig.rends)
+                {
+                    if (r == null) continue;
+                    r.GetPropertyBlock(mpb);
+                    mpb.SetColor("_Flash", fc);
+                    r.SetPropertyBlock(mpb);
+                }
+            else { mpb.SetColor("_Flash", fc); mr.SetPropertyBlock(mpb); }
         }
     }
 
@@ -114,6 +195,35 @@ namespace DungeonDraft
         public Camera cam;
         public Material lit, glow;
         Light moon;
+        PostFX post;
+
+        /// <summary>High: HDR + bloom/grade, soft shadows, more lights and particles. Low: plain render for weak phones.</summary>
+        public void ApplyQuality()
+        {
+            bool hi = Fx.High;
+            QualitySettings.shadows = hi ? ShadowQuality.All : ShadowQuality.HardOnly;
+            QualitySettings.shadowResolution = hi ? ShadowResolution.High : ShadowResolution.Low;
+            QualitySettings.shadowDistance = 14f;
+            QualitySettings.shadowCascades = 1;
+            QualitySettings.pixelLightCount = hi ? 6 : 2;
+            QualitySettings.antiAliasing = hi ? 4 : 0;
+            QualitySettings.skinWeights = hi ? SkinWeights.FourBones : SkinWeights.TwoBones;
+            if (cam != null)
+            {
+                cam.allowHDR = hi;
+                cam.allowMSAA = hi;
+                if (post != null) post.enabled = hi;
+            }
+            if (moon != null) moon.shadows = hi ? LightShadows.Soft : LightShadows.Hard;
+        }
+
+        /// <summary>Rebuilds the board's 3D pieces (after a graphics or tile-style change).</summary>
+        public void RebuildEnvironment()
+        {
+            if (envRoot != null) Destroy(envRoot.gameObject);
+            envRoot = new GameObject("Env").transform;
+            BuildEnvironment();
+        }
         Transform boardRoot, envRoot, fxRoot;
         readonly Dictionary<Vector2Int, GameObject> tiles = new Dictionary<Vector2Int, GameObject>();
         readonly Dictionary<Vector2Int, List<Actor>> monsters = new Dictionary<Vector2Int, List<Actor>>();
@@ -137,12 +247,7 @@ namespace DungeonDraft
             lit = new Material(litShader) { enableInstancing = false };
             glow = new Material(glowShader);
 
-            QualitySettings.shadows = ShadowQuality.All;
-            QualitySettings.shadowResolution = ShadowResolution.Medium;
-            QualitySettings.shadowDistance = 14f;
-            QualitySettings.shadowCascades = 1;
-            QualitySettings.pixelLightCount = 6;
-            QualitySettings.antiAliasing = 4;
+            Kit.Init();
 
             cam = Camera.main;
             if (cam == null) { var cg = new GameObject("Main Camera") { tag = "MainCamera" }; cam = cg.AddComponent<Camera>(); cg.AddComponent<AudioListener>(); }
@@ -152,7 +257,8 @@ namespace DungeonDraft
             cam.nearClipPlane = 0.2f;
             cam.farClipPlane = 40f;
             cam.cullingMask = ~(1 << 30);
-            cam.allowHDR = false;
+            post = cam.GetComponent<PostFX>() ?? cam.gameObject.AddComponent<PostFX>();
+            ApplyQuality();
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Pal.H("3E3860");
@@ -169,7 +275,7 @@ namespace DungeonDraft
             moon.type = LightType.Directional;
             moon.color = Pal.H("9FA8E8");
             moon.intensity = 0.85f;
-            moon.shadows = LightShadows.Soft;
+            moon.shadows = Fx.High ? LightShadows.Soft : LightShadows.Hard;
             moon.shadowStrength = 0.75f;
             moon.transform.rotation = Quaternion.Euler(58f, -35f, 0f);
             moon.cullingMask = ~(1 << 30);
@@ -211,10 +317,42 @@ namespace DungeonDraft
                     mb.Slab(new Vector3(x, -0.13f - (float)rnd.NextDouble() * 0.03f, z), new Vector3(0.96f, 0.1f, 0.96f), Pal.Mul(Art.Stone, k), Art.StoneDark);
                 }
             // pillars and rubble
-            foreach (var p in new[] { new Vector3(-2.4f, 0, 0.2f), new Vector3(2.4f, 0, 0.2f), new Vector3(-2.4f, 0, 2.6f), new Vector3(2.4f, 0, 2.6f), new Vector3(-2.4f, 0, 5f), new Vector3(2.4f, 0, 5f) })
+            var pillars = new[] { new Vector3(-2.4f, 0, 0.2f), new Vector3(2.4f, 0, 0.2f), new Vector3(-2.4f, 0, 2.6f), new Vector3(2.4f, 0, 2.6f), new Vector3(-2.4f, 0, 5f), new Vector3(2.4f, 0, 5f) };
+            var kk = Kit.Ready ? new Kit.RoomMesh() : null;
+            foreach (var p in pillars)
             {
-                mb.Cyl(p + Vector3.down * 0.15f, 0.22f, 2.6f, 10, Art.Stone);
-                mb.Slab(p + Vector3.up * 0.0f, new Vector3(0.55f, 0.18f, 0.55f), Art.StoneLight, Art.StoneDark);
+                if (kk != null)
+                {
+                    kk.Add("pillar", p + Vector3.down * 0.1f, 0f, new Vector3(1.2f, 2.6f, 1.2f), true);
+                    // a torch on the side that faces the board
+                    float side = p.x < 0 ? 1f : -1f;
+                    var tp = p + new Vector3(side * 0.24f, 0.75f, 0f);
+                    kk.Add("torch_mounted", tp, side > 0 ? 90f : -90f, Vector3.one * 0.7f);
+                    kk.Fx(tp + new Vector3(side * 0.1f, 0.2f, 0f), "torch");
+                    if (Fx.High || p.z > 1f) kk.Light(tp + new Vector3(side * 0.25f, 0.25f, 0f), Pal.H("FFA050"), 2.6f, 0.9f);
+                }
+                else
+                {
+                    mb.Cyl(p + Vector3.down * 0.15f, 0.22f, 2.6f, 10, Art.Stone);
+                    mb.Slab(p + Vector3.up * 0.0f, new Vector3(0.55f, 0.18f, 0.55f), Art.StoneLight, Art.StoneDark);
+                }
+            }
+            if (kk != null)
+            {
+                var rnd2 = new System.Random(11);
+                foreach (var p in new[] { new Vector3(-2.0f, 0, -0.6f), new Vector3(1.9f, 0, 1.4f), new Vector3(-2.1f, 0, 3.8f), new Vector3(2.05f, 0, 4.5f) })
+                    kk.Add(rnd2.Next(2) == 0 ? "barrel_large" : "crates_stacked", p, rnd2.Next(360), Vector3.one * 0.5f);
+                kk.Add("rubble_half", new Vector3(-1.95f, 0, 1.6f), 30f, Vector3.one * 0.25f);
+                kk.Add("rubble_half", new Vector3(2.0f, 0, -0.2f), 200f, Vector3.one * 0.25f);
+                var kg = new GameObject("kit env");
+                kg.transform.SetParent(envRoot, false);
+                kg.AddComponent<MeshFilter>().sharedMesh = kk.Build();
+                var kr = kg.AddComponent<MeshRenderer>();
+                kr.sharedMaterials = new[] { Kit.Mat(Kit.DungeonTex, Pal.H("B8B0C8")), Kit.Mat(Kit.DungeonTex) };
+                kr.shadowCastingMode = ShadowCastingMode.On;
+                foreach (var l in kk.lights) AddLight(kg.transform, l.pos, l.col, l.range, l.intensity, l.flicker);
+                foreach (var f in kk.fx) Fx.Attach(kg.transform, f.pos, f.kind);
+                Fx.Dust(envRoot);
             }
             for (int i = 0; i < 40; i++)
             {
@@ -247,6 +385,7 @@ namespace DungeonDraft
                 bg.AddComponent<MeshFilter>().sharedMesh = b.ToMesh();
                 bg.AddComponent<MeshRenderer>().sharedMaterial = lit;
                 AddLight(bg.transform, new Vector3(0, 0.75f, 0), Pal.H("FF9A4A"), 3.2f, 1.1f, true);
+                Fx.Attach(bg.transform, new Vector3(0, 0.52f, 0), "fire");
             }
         }
 
@@ -367,6 +506,14 @@ namespace DungeonDraft
 
         GameObject BuildTile(Vector2Int p, string id, bool[] closed, bool fresh)
         {
+            if (Kit.Ready)
+            {
+                var room = RoomKit.Build(id, closed, p.x * 31 + p.y * 7 + id.Length, p.y == GameInfo.GridH - 1, Art.TileStyle, lit);
+                room.transform.SetParent(boardRoot, false);
+                room.transform.localPosition = Cell(p);
+                if (fresh) room.AddComponent<TileDrop>();
+                return room;
+            }
             var mb = new MB();
             Color tint = Db.Cards.TryGetValue(id, out var cd) ? Db.TypeColor(cd.type) : Pal.H("5A6A9A");
             Art.Tile(mb, closed, tint, p.x * 31 + p.y * 7);
@@ -421,8 +568,7 @@ namespace DungeonDraft
             var spots = Spots(c.mon.count);
             for (int i = 0; i < c.mon.count; i++)
             {
-                var a = Actor.Make(MonsterMesh(c.mon.art, c.mon.skin), lit, Cell(p) + spots[i], 180f, boardRoot, c.boss ? 1.15f : 1.3f);
-                a.floating = c.mon.art == 7;
+                var a = MakeMonster(c.mon.art, c.mon.skin, Cell(p) + spots[i], c.boss);
                 if (c.mon.mimic) a.gameObject.SetActive(false); // the mimic hides as a chest in the room art until it springs
                 list.Add(a);
             }
@@ -452,17 +598,40 @@ namespace DungeonDraft
         /// <summary>Spawns the monsters of a fight (used when a fight's list differs from the room's idle figures).</summary>
         public Actor SpawnFoe(Vector2Int p, int art, Color skin, Vector3 offset)
         {
-            var a = Actor.Make(MonsterMesh(art, skin), lit, Cell(p) + offset, 180f, boardRoot, art >= 8 ? 1.15f : 1.3f);
-            a.floating = art == 7;
+            var a = MakeMonster(art == 2 && Kit.Ready ? 10 : art, skin, Cell(p) + offset, art >= 8);
             a.Spawn();
             if (!monsters.TryGetValue(p, out var l)) { l = new List<Actor>(); monsters[p] = l; }
             l.Add(a);
             return a;
         }
 
+        Actor MakeMonster(int art, Color skin, Vector3 pos, bool boss)
+        {
+            if (Kit.Ready)
+            {
+                var spec = Kit.Monster(art);
+                var rig = spec != null ? Kit.Character(spec, null) : null;
+                if (rig != null) return Actor.MakeRig(rig, pos, 180f, boardRoot);
+            }
+            if (art == 10) art = 2;
+            var a = Actor.Make(MonsterMesh(art, skin), lit, pos, 180f, boardRoot, boss || art >= 8 ? 1.15f : 1.3f);
+            a.floating = art == 7;
+            return a;
+        }
+
         public void SpawnHero(HeroDef h, CosmeticDef look = null)
         {
             if (hero != null) Destroy(hero.gameObject);
+            if (Kit.Ready)
+            {
+                var rig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null), null);
+                if (rig != null)
+                {
+                    hero = Actor.MakeRig(rig, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot);
+                    heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
+                    return;
+                }
+            }
             var mb = new MB();
             if (look != null && look.hero == h.id) Art.Hero(mb, h, look.a, look.b);
             else Art.Hero(mb, h);
@@ -653,8 +822,52 @@ namespace DungeonDraft
             foreach (var c in Db.CardList) ids.Add(c.id);
             foreach (var id in ids)
             {
-                var mb = new MB();
                 var cd = Db.Cards[id];
+                if (Kit.Ready)
+                {
+                    var holder = new GameObject("art " + id);
+                    holder.transform.position = origin;
+                    var room = RoomKit.Build(id, new[] { true, true, false, false }, id.Length * 7, false, Art.TileStyle, lit, false);
+                    room.transform.SetParent(holder.transform, false);
+                    if (cd.mon != null)
+                    {
+                        var spots = Spots(cd.mon.count);
+                        for (int i = 0; i < cd.mon.count; i++)
+                        {
+                            var spec = Kit.Monster(cd.mon.art);
+                            var rg = spec != null ? Kit.Character(spec, holder.transform) : null;
+                            if (rg != null)
+                            {
+                                rg.root.transform.localPosition = spots[i];
+                                rg.root.transform.localRotation = Quaternion.Euler(0, 200f, 0);
+                                if (rg.Has(rg.idle)) { rg.anim[rg.idle].time = 0.3f * i; rg.anim.Sample(); }
+                            }
+                            else
+                            {
+                                var mm = new MB();
+                                mm.Push(spots[i], 200f, cd.boss ? 0.95f : 1f);
+                                Art.Monster(mm, cd.mon.art, cd.mon.skin);
+                                mm.Pop();
+                                var mg = new GameObject("m");
+                                mg.transform.SetParent(holder.transform, false);
+                                mg.AddComponent<MeshFilter>().sharedMesh = mm.ToMesh("m");
+                                mg.AddComponent<MeshRenderer>().sharedMaterial = lit;
+                            }
+                        }
+                    }
+                    Kit.SetLayer(holder, layer);
+                    var rtk = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
+                    rtk.Create();
+                    ac.targetTexture = rtk;
+                    ac.Render();
+                    ac.targetTexture = null;
+                    cardArt[id] = rtk;
+                    foreach (var f in holder.GetComponentsInChildren<MeshFilter>())
+                        if (f.sharedMesh != null && (f.sharedMesh.name == "room" || f.sharedMesh.name == "m" || f.sharedMesh.name == id)) DestroyImmediate(f.sharedMesh);
+                    DestroyImmediate(holder);
+                    continue;
+                }
+                var mb = new MB();
                 Art.Tile(mb, new[] { true, true, false, false }, Db.TypeColor(cd.type), id.Length * 7);
                 Art.Room(mb, id, id.Length * 3);
                 if (cd.mon != null)

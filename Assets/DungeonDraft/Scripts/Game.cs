@@ -99,6 +99,7 @@ namespace DungeonDraft
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             Input.multiTouchEnabled = false;
             meta = Meta.Load();
+            Fx.High = meta.gfx == 0 ? AutoHigh() : meta.gfx == 2;
             dio = gameObject.AddComponent<Diorama>();
             dio.Init();
             sfx = Sfx.Create(transform);
@@ -543,7 +544,7 @@ namespace DungeonDraft
                 case EvKind.HeroHit:
                 {
                     var f = FoeAt(e.idx);
-                    if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); }
+                    if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); Fx.Burst(Mid(f), "hit"); }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
                     Float(Above(f) + SideOffset(0.13f), "-" + e.a, new Color(1f, 0.95f, 0.8f), 1.1f);
                     sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
@@ -564,6 +565,7 @@ namespace DungeonDraft
                     var f = FoeAt(e.idx);
                     if (f != null) f.Lunge(hero.transform.position - f.transform.position);
                     hero.Hit(Pal.H("FF3030"));
+                    Fx.Burst(Mid(hero), "hurt");
                     Float(Above(hero) + SideOffset(-0.13f), "-" + e.a, Pal.H("FF5050"), 1.15f);
                     sfx.Play("hurt", 0.6f, Random.Range(0.9f, 1.1f));
                     dio.shake = Mathf.Max(dio.shake, 0.3f);
@@ -579,7 +581,7 @@ namespace DungeonDraft
                 case EvKind.EnemyDie:
                 {
                     var f = FoeAt(e.idx);
-                    if (f != null) f.Die();
+                    if (f != null) { f.Die(); Fx.Burst(Mid(f), "death"); }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = 0;
                     sfx.Play("die", 0.5f, Random.Range(0.9f, 1.2f));
                     return 0.3f;
@@ -591,6 +593,7 @@ namespace DungeonDraft
                     foes.Insert(0, a);
                     foeHp.Insert(0, 5); foeMax.Insert(0, 5); foeNames.Insert(0, e.s);
                     Float(Above(a), "Rise!", Pal.H("C0A0FF"), 1f);
+                    Fx.Burst(a.transform.position + Vector3.up * 0.05f, "summon");
                     sfx.Play("magic");
                     return 0.5f;
                 }
@@ -600,6 +603,7 @@ namespace DungeonDraft
                 case EvKind.Revive:
                     hero.Hit(Pal.H("FFE070"));
                     Float(Above(hero, 0.75f), "SECOND CHANCE!", Pal.H("FFE070"), 1.4f, true);
+                    Fx.Burst(Mid(hero), "level");
                     sfx.Play("level");
                     dio.shake = 0.6f;
                     return 1.0f;
@@ -611,17 +615,19 @@ namespace DungeonDraft
                 case EvKind.Hurt:
                     hero.Hit(Pal.H("FF3030"));
                     Float(Above(hero), "-" + e.a + "  " + e.s, Pal.H("FF6040"), 1f);
+                    Fx.Burst(hero.transform.position + Vector3.up * 0.05f, "trap");
                     sfx.Play("trap");
                     dio.shake = Mathf.Max(dio.shake, 0.35f);
                     return 0.55f;
                 case EvKind.Heal:
                     Float(Above(hero), "+" + e.a + " HP", Pal.H("6CF08A"), 1f);
+                    Fx.Burst(Mid(hero), "heal");
                     sfx.Play("heal");
                     return 0.45f;
                 case EvKind.Gold:
                     shownGold += e.a;
                     Float(Above(hero, 0.6f), (e.a >= 0 ? "+" : "") + e.a + " gold" + (e.s != null ? "  " + e.s : ""), Pal.H("F2C14E"), 0.95f);
-                    if (e.a > 0) sfx.Play("coin", 0.8f);
+                    if (e.a > 0) { sfx.Play("coin", 0.8f); Fx.Burst(Mid(hero) + Vector3.up * 0.15f, "coins"); }
                     return 0.35f;
                 case EvKind.Gear:
                 {
@@ -636,6 +642,7 @@ namespace DungeonDraft
                 case EvKind.LevelUp:
                     shownLevel = e.a;
                     Float(Above(hero, 0.8f), "LEVEL " + e.a + "!", Pal.H("FFE070"), 1.5f, true);
+                    Fx.Burst(Mid(hero), "level");
                     sfx.Play("level");
                     return 0.8f;
                 case EvKind.Buff:
@@ -647,10 +654,13 @@ namespace DungeonDraft
                 case EvKind.Exit:
                     hero.MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f), 0.5f);
                     sfx.Play("door");
+                    Fx.Burst(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.3f, 0.35f), "magic");
                     return 0.9f;
             }
             return 0.1f;
         }
+
+        static Vector3 Mid(Actor a) => a == null ? Vector3.zero : a.transform.position + Vector3.up * 0.22f;
 
         void FinishWalk()
         {
@@ -658,6 +668,7 @@ namespace DungeonDraft
             skipping = false;
             inFight = false;
             if (res.died) { EndRun(false); return; }
+            if (dio.hero != null) dio.hero.Cheer();
             if (res.victory) { EndRun(true); return; }
             meta.bestFloor = Mathf.Max(meta.bestFloor, run.floor);
             meta.Save();
@@ -742,6 +753,22 @@ namespace DungeonDraft
         }
 
         /// <summary>Applies a new tile style: re-renders the card pictures and rebuilds the visible dungeon.</summary>
+        /// <summary>Mid and high-end phones get the full look; small ones start on Low (changeable in the menu).</summary>
+        static bool AutoHigh() => SystemInfo.systemMemorySize >= 3500 && SystemInfo.processorCount >= 6;
+
+        public void SetGraphics(bool high)
+        {
+            meta.gfx = high ? 2 : 1;
+            meta.Save();
+            if (Fx.High == high) return;
+            Fx.High = high;
+            dio.ApplyQuality();
+            dio.RebuildEnvironment();
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            if (scr == Scr.Title || scr == Scr.Unlocks || scr == Scr.Heroes) dio.SetCombos(board.Combos());
+        }
+
         void ApplyTiles()
         {
             if (!Art.SetTileStyle(meta.tiles)) return;

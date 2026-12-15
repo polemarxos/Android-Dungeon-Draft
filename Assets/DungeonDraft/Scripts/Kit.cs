@@ -1,0 +1,344 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace DungeonDraft
+{
+    /// <summary>An animated character built from a KayKit or Quaternius model.</summary>
+    public class Rig
+    {
+        public GameObject root;          // holder we move and turn
+        public Animation anim;
+        public readonly List<Renderer> rends = new List<Renderer>();
+        public string idle = "Idle", walk = "Walk", attack = "Punch", hit = "HitReact", death = "Death", cheer = "Yes", spawn;
+        public bool floating;
+
+        public bool Has(string clip) => anim != null && clip != null && anim.GetClip(clip) != null;
+
+        public void Play(string clip, float fade = 0.15f)
+        {
+            if (!Has(clip)) return;
+            anim.CrossFade(clip, fade);
+        }
+
+        /// <summary>Plays a one-shot clip, then returns to idle (or stays on the last frame for deaths).</summary>
+        public void Once(string clip, float fade = 0.08f, bool thenIdle = true)
+        {
+            if (!Has(clip)) return;
+            anim.CrossFade(clip, fade);
+            if (thenIdle && Has(idle)) anim.CrossFadeQueued(idle, 0.2f, QueueMode.CompleteOthers);
+        }
+
+        public void SetSpeed(float s)
+        {
+            if (anim == null) return;
+            foreach (AnimationState st in anim) st.speed = s;
+        }
+    }
+
+    /// <summary>Loads the CC0 model packs (KayKit, Quaternius) and turns them into game pieces.</summary>
+    public static class Kit
+    {
+        static Shader tex;
+        static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+        static readonly Dictionary<string, GameObject> prefabs = new Dictionary<string, GameObject>();
+        public static float DungeonScale = 0.25f;   // KayKit dungeon metres -> board units (a 4 m floor tile = one room)
+        public static bool Ready;
+
+        public static void Init()
+        {
+            tex = Shader.Find("DungeonDraft/LitTex") ?? Resources.Load<Shader>("LitTex");
+            // measure a floor tile so the dungeon fits a room exactly, whatever unit the FBX came in with
+            var go = Spawn("KK/Dungeon/floor_tile_large");
+            if (go != null)
+            {
+                var b = Bounds(go, false);
+                if (b.size.x > 0.01f) DungeonScale = 1f / b.size.x;
+                Object.DestroyImmediate(go);
+                Ready = true;
+            }
+            else Debug.LogWarning("[DungeonDraft] KayKit models missing: falling back to code-built art");
+        }
+
+        public static GameObject Prefab(string path)
+        {
+            if (prefabs.TryGetValue(path, out var p)) return p;
+            p = Resources.Load<GameObject>(path);
+            prefabs[path] = p;
+            if (p == null) Debug.LogWarning("[DungeonDraft] missing model " + path);
+            return p;
+        }
+
+        public static GameObject Spawn(string path)
+        {
+            var p = Prefab(path);
+            return p != null ? Object.Instantiate(p) : null;
+        }
+
+        /// <summary>Textured material for an atlas, optionally tinted. Shared per (texture, tint).</summary>
+        public static Material Mat(string texPath, Color? tint = null, float smooth = 0.2f)
+        {
+            Color t = tint ?? Color.white;
+            string key = texPath + "|" + ColorUtility.ToHtmlStringRGBA(t) + "|" + smooth;
+            if (mats.TryGetValue(key, out var m)) return m;
+            m = new Material(tex) { name = key };
+            var tx = Resources.Load<Texture2D>(texPath);
+            if (tx != null) m.SetTexture("_MainTex", tx);
+            m.SetColor("_Tint", t);
+            m.SetFloat("_Smooth", smooth);
+            mats[key] = m;
+            return m;
+        }
+
+        public const string DungeonTex = "KK/Tex/dungeon_texture";
+        public const string SkeletonTex = "KK/Tex/skeleton_texture";
+        public const string MonsterTex = "QM/Tex/Atlas_Monsters";
+
+        public static Bounds Bounds(GameObject go, bool skinnedOnly)
+        {
+            bool any = false;
+            var b = new Bounds(go.transform.position, Vector3.zero);
+            foreach (var r in go.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (skinnedOnly && !(r is SkinnedMeshRenderer)) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            return b;
+        }
+
+        public static void SetLayer(GameObject go, int layer)
+        {
+            go.layer = layer;
+            foreach (Transform t in go.transform) SetLayer(t.gameObject, layer);
+        }
+
+        static Transform Find(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t) { var f = Find(c, name); if (f != null) return f; }
+            return null;
+        }
+
+        // ---------------------------------------------------------------- characters
+        public class CharSpec
+        {
+            public string path, tex;
+            public float height = 0.5f;
+            public string[] hide;
+            public string weaponR, weaponL;   // KayKit skeleton weapons, attached to the hand slots
+            public Color tint = Color.white;
+            public Color rim = new Color(1f, 0.85f, 0.7f, 0.35f);
+            public Color emit = Color.clear;
+            public string kind = "kk";        // kk, kks (skeletons), big, blob, fly
+            public string attack;
+            public float yaw;                 // corrects a model that faces the wrong way
+            public string[] tintParts;        // only these meshes get the tint (cosmetic hero colours)
+        }
+
+        public static Rig Character(CharSpec s, Transform parent)
+        {
+            var model = Spawn(s.path);
+            if (model == null) return null;
+            var holder = new GameObject(s.path);
+            holder.transform.SetParent(parent, false);
+            var rig = new Rig { root = holder };
+            model.transform.SetParent(holder.transform, false);
+            model.transform.localRotation = model.transform.localRotation * Quaternion.Euler(0, s.yaw, 0);
+
+            if (s.hide != null)
+                foreach (var n in s.hide) { var t = Find(model.transform, n); if (t != null) t.gameObject.SetActive(false); }
+
+            Material baseMat = Mat(s.tex, s.tintParts == null ? s.tint : (Color?)null);
+            Material partMat = s.tintParts != null ? Mat(s.tex, s.tint) : null;
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                bool part = partMat != null && System.Array.IndexOf(s.tintParts, r.name) >= 0;
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = part ? partMat : baseMat;
+                if (mats.Length == 0) mats = new[] { part ? partMat : baseMat };
+                r.sharedMaterials = mats;
+                r.shadowCastingMode = ShadowCastingMode.On;
+                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
+            }
+
+            AttachWeapon(model.transform, "handslot.r", s.weaponR, s.tex);
+            AttachWeapon(model.transform, "handslot.l", s.weaponL, s.tex);
+
+            rig.anim = model.GetComponent<Animation>() ?? model.GetComponentInChildren<Animation>();
+            ApplyKind(rig, s);
+            if (rig.anim != null)
+            {
+                rig.anim.cullingType = AnimationCullingType.AlwaysAnimate;
+                if (rig.Has(rig.idle)) { rig.anim.Play(rig.idle); rig.anim.Sample(); }
+            }
+
+            // size: body height from the skinned meshes, feet on the floor
+            var b = Bounds(model, true);
+            if (b.size.y < 0.0001f) b = Bounds(model, false);
+            if (b.size.y > 0.0001f)
+            {
+                float k = s.height / b.size.y;
+                model.transform.localScale *= k;
+                b = Bounds(model, true);
+                if (b.size.y < 0.0001f) b = Bounds(model, false);
+                model.transform.position += Vector3.up * (holder.transform.position.y - b.min.y);
+            }
+
+            foreach (var r in model.GetComponentsInChildren<Renderer>()) rig.rends.Add(r);
+            var mpb = new MaterialPropertyBlock();
+            foreach (var r in rig.rends)
+            {
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_Rim", s.rim);
+                mpb.SetColor("_Emit", s.emit);
+                r.SetPropertyBlock(mpb);
+            }
+            return rig;
+        }
+
+        static void AttachWeapon(Transform model, string slot, string path, string texPath)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            var hand = Find(model, slot);
+            var w = Spawn(path);
+            if (hand == null || w == null) { if (w != null) Object.Destroy(w); return; }
+            var local = w.transform.localRotation;
+            var scale = w.transform.localScale;
+            w.transform.SetParent(hand, false);
+            w.transform.localPosition = Vector3.zero;
+            w.transform.localRotation = local;
+            w.transform.localScale = scale;
+            var m = Mat(texPath);
+            foreach (var r in w.GetComponentsInChildren<Renderer>()) r.sharedMaterial = m;
+        }
+
+        static void ApplyKind(Rig r, CharSpec s)
+        {
+            switch (s.kind)
+            {
+                case "kk":
+                    r.idle = "Idle"; r.walk = "Walking_A"; r.attack = s.attack ?? "1H_Melee_Attack_Chop";
+                    r.hit = "Hit_A"; r.death = "Death_A"; r.cheer = "Cheer"; break;
+                case "kks":
+                    r.idle = "Idle_Combat"; r.walk = "Walking_D_Skeletons"; r.attack = s.attack ?? "1H_Melee_Attack_Chop";
+                    r.hit = "Hit_A"; r.death = "Death_C_Skeletons"; r.cheer = "Taunt"; r.spawn = "Spawn_Ground_Skeletons";
+                    if (r.anim != null && r.anim.GetClip(r.idle) == null) r.idle = "Idle";
+                    break;
+                case "big":
+                    r.idle = "Idle"; r.walk = "Walk"; r.attack = s.attack ?? "Punch"; r.hit = "HitReact"; r.death = "Death"; r.cheer = "Yes"; break;
+                case "blob":
+                    r.idle = "Idle"; r.walk = "Walk"; r.attack = "Bite_Front"; r.hit = "HitRecieve"; r.death = "Death"; r.cheer = "Dance"; break;
+                case "fly":
+                    r.idle = "Flying_Idle"; r.walk = "Fast_Flying"; r.attack = s.attack ?? "Headbutt"; r.hit = "HitReact"; r.death = "Death"; r.cheer = "Yes";
+                    r.floating = true; break;
+            }
+        }
+
+        // ---------------------------------------------------------------- who is who
+        public static CharSpec Hero(HeroDef h, CosmeticDef look)
+        {
+            var s = new CharSpec { kind = "kk", height = 0.5f, rim = new Color(1f, 0.85f, 0.6f, 0.45f) };
+            switch (h.id)
+            {
+                case "cleric":
+                    s.path = "KK/Chars/Knight"; s.tex = "KK/Tex/knight_texture";
+                    s.hide = new[] { "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword" };
+                    s.tintParts = new[] { "Knight_Cape" };
+                    break;
+                case "barbarian":
+                    s.path = "KK/Chars/Barbarian"; s.tex = "KK/Tex/barbarian_texture"; s.attack = "2H_Melee_Attack_Chop";
+                    s.hide = new[] { "1H_Axe_Offhand", "Barbarian_Round_Shield", "1H_Axe", "Mug" };
+                    s.tintParts = new[] { "Barbarian_Cape" };
+                    break;
+                default:
+                    s.path = "KK/Chars/RogueHooded"; s.tex = "KK/Tex/rogue_texture"; s.attack = "Dualwield_Melee_Attack_Slice";
+                    s.hide = new[] { "1H_Crossbow", "2H_Crossbow", "Throwable" };
+                    s.tintParts = new[] { "Rogue_Cape", "Rogue_Head_Hooded" };
+                    break;
+            }
+            if (look != null && look.cost > 0) s.tint = Color.Lerp(Color.white, look.a * 1.6f, 0.75f);
+            else s.tintParts = null;
+            return s;
+        }
+
+        /// <summary>Monster model for a MonsterDef art id (see Data.cs).</summary>
+        public static CharSpec Monster(int art)
+        {
+            switch (art)
+            {
+                case 0: return new CharSpec { path = "QM/Slime", tex = MonsterTex, kind = "blob", height = 0.2f, rim = new Color(0.6f, 1f, 0.5f, 0.3f) };
+                case 1: return new CharSpec { path = "QM/Goblin", tex = MonsterTex, kind = "big", height = 0.42f, attack = "Weapon" };
+                case 2: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.47f, weaponR = "KK/Weapons/Skeleton_Blade", weaponL = "KK/Weapons/Skeleton_Shield_Small_A", rim = new Color(0.6f, 0.85f, 1f, 0.35f) };
+                case 3: return new CharSpec { path = "QM/Toad", tex = MonsterTex, kind = "big", height = 0.34f, rim = new Color(0.8f, 1f, 0.3f, 0.3f) };
+                case 4: return new CharSpec { path = "QM/Ghoul", tex = MonsterTex, kind = "big", height = 0.5f, rim = new Color(0.6f, 1f, 0.6f, 0.35f) };
+                case 5: return new CharSpec { path = "QM/Orc", tex = MonsterTex, kind = "big", height = 0.62f, attack = "Weapon" };
+                case 7: return new CharSpec { path = "QM/Wraith", tex = MonsterTex, kind = "fly", height = 0.5f, rim = new Color(0.6f, 0.7f, 1f, 0.7f), emit = new Color(0.25f, 0.2f, 0.5f, 0.6f) };
+                case 8: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.82f, weaponR = "KK/Weapons/Skeleton_Axe", weaponL = "KK/Weapons/Skeleton_Shield_Large_A", tint = Pal.H("F2E6C8"), rim = new Color(1f, 0.55f, 0.25f, 0.6f), attack = "1H_Melee_Attack_Chop" };
+                case 9: return new CharSpec { path = "KK/Chars/Skeleton_Mage", tex = SkeletonTex, kind = "kks", height = 0.8f, weaponR = "KK/Weapons/Skeleton_Staff", tint = Pal.H("C8B0F0"), rim = new Color(0.75f, 0.45f, 1f, 0.8f), emit = new Color(0.3f, 0.1f, 0.5f, 0.35f), attack = "Spellcast_Shoot" };
+                case 10: return new CharSpec { path = "KK/Chars/Skeleton_Minion", tex = SkeletonTex, kind = "kks", height = 0.42f, weaponR = "KK/Weapons/Skeleton_Blade", rim = new Color(0.6f, 0.85f, 1f, 0.35f) };
+                default: return null; // 6: the mimic stays a code-built chest with teeth
+            }
+        }
+
+        // ---------------------------------------------------------------- dungeon pieces
+        /// <summary>Collects dungeon pieces for one room and merges them into a single mesh (two submeshes: structure, props).</summary>
+        public class RoomMesh
+        {
+            readonly List<CombineInstance> structure = new List<CombineInstance>();
+            readonly List<CombineInstance> props = new List<CombineInstance>();
+            public readonly List<(Vector3 pos, Color col, float range, float intensity, bool flicker)> lights = new List<(Vector3, Color, float, float, bool)>();
+            public readonly List<(Vector3 pos, string kind)> fx = new List<(Vector3, string)>();
+
+            /// <summary>Adds a piece at a room-local position (board units), turned by yaw, scaled relative to the dungeon scale.</summary>
+            public void Add(string name, Vector3 pos, float yaw = 0f, Vector3? scale = null, bool structural = false)
+            {
+                var p = Prefab("KK/Dungeon/" + name);
+                if (p == null) return;
+                Vector3 sc = (scale ?? Vector3.one) * DungeonScale;
+                var m = Matrix4x4.TRS(pos, Quaternion.Euler(0, yaw, 0), sc);
+                foreach (var mf in p.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf.sharedMesh == null) continue;
+                    // includes the root's own import rotation/scale (the prefab asset has no parent)
+                    var rel = mf.transform.localToWorldMatrix;
+                    for (int s = 0; s < mf.sharedMesh.subMeshCount; s++)
+                        (structural ? structure : props).Add(new CombineInstance { mesh = mf.sharedMesh, subMeshIndex = s, transform = m * rel });
+                }
+            }
+
+            public void Light(Vector3 pos, Color c, float range, float intensity, bool flicker = true) => lights.Add((pos, c, range, intensity, flicker));
+            public void Fx(Vector3 pos, string kind) => fx.Add((pos, kind));
+
+            public Mesh Build()
+            {
+                var parts = new List<CombineInstance>();
+                foreach (var list in new[] { structure, props })
+                {
+                    var sub = new Mesh { indexFormat = IndexFormat.UInt32 };
+                    if (list.Count > 0) sub.CombineMeshes(list.ToArray(), true, true);
+                    parts.Add(new CombineInstance { mesh = sub, transform = Matrix4x4.identity });
+                }
+                var mesh = new Mesh { indexFormat = IndexFormat.UInt32, name = "room" };
+                mesh.CombineMeshes(parts.ToArray(), false, false);
+                foreach (var c in parts) Object.Destroy(c.mesh);
+                mesh.RecalculateBounds();
+                return mesh;
+            }
+        }
+
+        /// <summary>Tile-style tint for floors and walls (cosmetic).</summary>
+        public static Color StyleTint(string style)
+        {
+            switch (style)
+            {
+                case "tiles_marble": return new Color(1.45f, 1.42f, 1.5f);
+                case "tiles_moss": return new Color(0.82f, 1.05f, 0.72f);
+                case "tiles_sand": return new Color(1.35f, 1.08f, 0.78f);
+                case "tiles_obsidian": return new Color(0.42f, 0.36f, 0.55f);
+                case "tiles_bone": return new Color(1.45f, 1.36f, 1.15f);
+                default: return Color.white;
+            }
+        }
+    }
+}

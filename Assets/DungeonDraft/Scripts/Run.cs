@@ -21,6 +21,7 @@ namespace DungeonDraft
         public int asc;                                      // Ascension chosen for the next run
         public List<string> discovered = new List<string>(); // combo kinds found (combo book)
         public bool tutorialDone;
+        public int gfx;                                      // 0 auto, 1 low, 2 high
 
         public bool Has(string id) => unlocks.Contains(id);
 
