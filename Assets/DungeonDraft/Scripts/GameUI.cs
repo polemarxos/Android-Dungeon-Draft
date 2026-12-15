@@ -98,7 +98,7 @@ namespace DungeonDraft
         float CampSceneH()
         {
             float avail = (Screen.height - Top - Bot) / U - 19f;
-            return Mathf.Clamp(avail - 140f, 12f, 75f) * U;
+            return Mathf.Clamp(avail - 118f, 12f, 80f) * U;
         }
 
         // ---------------------------------------------------------------- primitives

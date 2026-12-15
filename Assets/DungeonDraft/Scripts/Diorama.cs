@@ -622,7 +622,7 @@ namespace DungeonDraft
             ac.clearFlags = CameraClearFlags.SolidColor;
             ac.backgroundColor = Pal.H("17131D");
             ac.orthographic = true;
-            ac.orthographicSize = 0.5f;
+            ac.orthographicSize = 0.45f;
             ac.nearClipPlane = 0.1f;
             ac.farClipPlane = 10f;
             ac.allowHDR = false;
@@ -630,7 +630,7 @@ namespace DungeonDraft
             acGo.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
             var key = new GameObject("ArtKey").AddComponent<Light>();
             key.type = LightType.Directional;
-            key.intensity = 0.85f;
+            key.intensity = 1.0f;
             key.color = Pal.H("FFE2C0");
             key.cullingMask = 1 << layer;
             key.shadows = LightShadows.None;
