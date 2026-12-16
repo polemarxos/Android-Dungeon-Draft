@@ -236,6 +236,7 @@ namespace DungeonDraft
             yield return StoreShots();
             yield return ExtraShots();
             yield return ActShots();
+            yield return CoopShots();
             yield return ClassShots();
             yield return Soak(5);
 
@@ -433,6 +434,114 @@ namespace DungeonDraft
                 yield return WaitWalk(150f, tag + "_fight", 2.5f);
                 if (scr == Scr.End) yield return Shot(tag + "_end", 1.0f);
             }
+        }
+
+        /// <summary>Co-op without a network: this app hosts, two fake players join and play by simple rules.</summary>
+        IEnumerator CoopShots()
+        {
+            meta = new Meta { seenHelp = true, souls = 300, tutorialDone = true };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            ShowTitle();
+            scr = Scr.Lobby;
+            yield return Shot("coop_lobby", 0.8f);
+
+            coopLoop = true;
+            PlayerPrefs.SetString("dd_coop_hero", "paladin");
+            coopCode = "SHOT"; coop = true; coopHosting = true;
+            ResetCoop();
+            coopHost = new CoopHost(coopCode, new CoopPlayer { pid = MyPid, name = "You", hero = "paladin" }, 777, meta);
+            coopHost.send = m => loopDown.Enqueue(m);
+            var fakes = new List<(string pid, string name, string hero)> { ("FAKE1", "Maria", "wizard"), ("FAKE2", "Nikos", "rogue") };
+            var fakeRuns = new Dictionary<string, RunState>();
+            int fakeSentRun = 0, fakeSentCamp = 0;
+            onLoopWalk = w =>
+            {
+                foreach (var f in fakes)
+                {
+                    int i = w.pids.IndexOf(f.pid);
+                    if (i < 0 || string.IsNullOrEmpty(w.runs[i])) continue;
+                    var r = JsonUtility.FromJson<RunState>(w.runs[i]); r.Fix();
+                    if (r.hp <= 0) r.hp = Mathf.Max(1, r.MaxHp * 3 / 10);
+                    fakeRuns[f.pid] = r;
+                }
+            };
+            foreach (var f in fakes) loopUp.Enqueue(new CoopUp { t = "join", pid = f.pid, name = f.name, hero = f.hero });
+            scr = Scr.Room;
+            yield return Shot("coop_room", 0.8f);
+            if (cst == null || cst.players.Count != 3) Fail("coop: room has " + (cst == null ? 0 : cst.players.Count) + " players");
+            SendUp(new CoopUp { t = "start" });
+            yield return new WaitForSeconds(0.5f);
+            if (scr != Scr.Build) Fail("coop: start did not open the build screen (" + scr + ")");
+            yield return Shot("coop_build_start", 0.8f);
+
+            var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
+            int floorsDone = 0, shotsMid = 0;
+            float guard = 0f;
+            while (floorsDone < 2 && guard < 240f && coop)
+            {
+                guard += Time.unscaledDeltaTime;
+                if (cst != null && cst.phase == 1 && scr == Scr.Build)
+                {
+                    var t = cst.players[cst.turn];
+                    var b = cst.MakeBoard(null);
+                    if (t.pid == MyPid && !t.done && coopPending == null && cst.floor == coopMyFloor)
+                    {
+                        if (run.hand.Count == 0 || (b.ReachesExit() && !CursesLeft() && b.Count >= 5)) CoopDone();
+                        else
+                        {
+                            int ci = run.hand.FindIndex(c => Db.Cards[c].type == CardType.Curse);
+                            if (ci < 0) ci = 0;
+                            foreach (var p in spots) if (b.CanPlace(p)) { PlaceCard(ci, p); break; }
+                        }
+                        if (shotsMid++ == 1) yield return Shot("coop_build_myturn", 0.3f);
+                    }
+                    else if (t.pid != MyPid && !t.done)
+                    {
+                        var f = fakes.Find(x => x.pid == t.pid);
+                        if (!fakeRuns.TryGetValue(f.pid, out var fr)) { fr = RunState.New(Db.Hero(f.hero), meta, cst.seed); fr.mode = "coop"; fakeRuns[f.pid] = fr; }
+                        if (fr.floor != cst.floor || fr.hand.Count == 0 && fr.phase != "built" + cst.floor)
+                        {
+                            if (fr.floor != cst.floor) { int oa = fr.Act; fr.floor = cst.floor; if (fr.Act != oa) fr.EnterAct(fr.Act); }
+                            fr.partySize = cst.Active; fr.DrawHand(meta); fr.phase = "built" + cst.floor;
+                        }
+                        bool placed = false;
+                        if (fr.hand.Count > 0 && !(b.ReachesExit() && b.Count >= 6))
+                            foreach (var p in spots) if (b.CanPlace(p)) { loopUp.Enqueue(new CoopUp { t = "place", pid = f.pid, card = fr.hand[0], x = p.x, y = p.y }); fr.hand.RemoveAt(0); placed = true; break; }
+                        if (!placed) loopUp.Enqueue(new CoopUp { t = "done", pid = f.pid });
+                        yield return new WaitForSeconds(0.35f);
+                        if (shotsMid == 3) { shotsMid++; yield return Shot("coop_build_others", 0.2f); }
+                    }
+                }
+                if (cst != null && cst.phase == 2 && fakeSentRun != cst.floor)
+                {
+                    fakeSentRun = cst.floor;
+                    foreach (var f in fakes) if (fakeRuns.TryGetValue(f.pid, out var fr)) { fr.hand.Clear(); loopUp.Enqueue(new CoopUp { t = "run", pid = f.pid, floor = cst.floor, run = JsonUtility.ToJson(fr) }); }
+                }
+                if (scr == Scr.Walk)
+                {
+                    yield return WaitWalk(120f, "coop_walk" + floorsDone + "_", 2.5f);
+                    if (scr == Scr.Reward) { yield return Shot("coop_reward", 0.5f); if (run.offer.Count > 0) RewardPicked(run.offer[0]); while (scr == Scr.Reward && run.pendingPerks > 0 && run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]); }
+                    if (scr == Scr.Reward) EnterCamp(true);
+                    if (scr == Scr.Camp)
+                    {
+                        CoopCampDone();
+                        yield return Shot("coop_camp_waiting", 0.4f);
+                        if (fakeSentCamp != cst.floor) { fakeSentCamp = cst.floor; foreach (var f in fakes) loopUp.Enqueue(new CoopUp { t = "camp", pid = f.pid, floor = cst.floor }); }
+                        yield return new WaitForSeconds(0.6f);
+                        if (scr != Scr.Build) Fail("coop: next floor didn't start (" + scr + ", phase " + cst.phase + ")");
+                        else yield return Shot("coop_floor" + (cst.floor), 0.8f);
+                    }
+                    floorsDone++;
+                    shotsMid = 0;
+                }
+                yield return null;
+            }
+            if (floorsDone < 2) Fail("coop: only " + floorsDone + " floors played (phase " + (cst != null ? cst.phase : -1) + ", screen " + scr + ")");
+            LeaveCoop(false);
+            coopLoop = false;
+            onLoopWalk = null;
+            run = null;
+            ShowTitle();
         }
 
         void Place(string id, int x, int y)

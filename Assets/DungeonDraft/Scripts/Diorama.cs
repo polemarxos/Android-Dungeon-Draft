@@ -1233,7 +1233,34 @@ namespace DungeonDraft
             heroLight = AddLight(hero.transform, new Vector3(0.1f, 0.4f, 0.1f), Pal.H("FFB868"), 1.8f, 1.5f, true);
         }
 
-        public void HideHero() { if (hero != null) { Destroy(hero.gameObject); hero = null; } }
+        public void HideHero() { if (hero != null) { Destroy(hero.gameObject); hero = null; } ClearPartners(); }
+
+        /// <summary>Co-op: the other heroes of the party (no light of their own; the camera follows yours).</summary>
+        public readonly List<Actor> partners = new List<Actor>();
+
+        public Actor SpawnPartner(HeroDef h, CosmeticDef look, RunState run, Vector3 pos)
+        {
+            Actor a = null;
+            if (Kit.Ready)
+            {
+                var rig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null, run), null);
+                if (rig != null) a = Actor.MakeRig(rig, pos, 0f, boardRoot);
+            }
+            if (a == null)
+            {
+                var mb = new MB();
+                Art.Hero(mb, h);
+                a = Actor.Make(mb.ToMesh("partner"), lit, pos, 0f, boardRoot, 1.45f);
+            }
+            partners.Add(a);
+            return a;
+        }
+
+        public void ClearPartners()
+        {
+            foreach (var a in partners) if (a != null) Destroy(a.gameObject);
+            partners.Clear();
+        }
 
         // ---------------------------------------------------------------- glow overlays
         public void SetSlots(Board b, bool show = true, Dictionary<Vector2Int, List<ComboKind>> hints = null, Vector2Int? guide = null)

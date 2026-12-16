@@ -14,7 +14,7 @@ namespace DungeonDraft
         }
     }
 
-    public enum Scr { Title, Heroes, Unlocks, Build, Walk, Reward, Camp, End, Book }
+    public enum Scr { Title, Heroes, Unlocks, Build, Walk, Reward, Camp, End, Book, Lobby, Room }
 
     class Floater
     {
@@ -227,7 +227,8 @@ namespace DungeonDraft
         {
             combos = board.Combos();
             dio.SetCombos(combos);
-            route = board.ReachesExit() ? board.PlanRoute(run, run.Rng(9)) : null;
+            if (coop && cst != null) { var lead = CoopNet.LeaderRun(cst); route = board.ReachesExit() ? board.PlanRoute(lead, lead.Rng(9)) : null; }
+            else route = board.ReachesExit() ? board.PlanRoute(run, run.Rng(9)) : null;
             dio.SetRoute(route);
             hintKey = "";
         }
@@ -243,6 +244,7 @@ namespace DungeonDraft
         void PlaceCard(int handIdx, Vector2Int cell)
         {
             if (handIdx < 0 || handIdx >= run.hand.Count) return;
+            if (coop) { CoopPlace(handIdx, cell); return; }
             if (TutGuided)
             {
                 if (run.hand[handIdx] != TutCard[run.tutStep] || cell != TutCell[run.tutStep]) { Toast("Follow the guide, or tap Skip guide"); sel = -1; return; }
@@ -374,6 +376,7 @@ namespace DungeonDraft
         void Update()
         {
             TickHitStop();
+            CoopUpdate();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
             Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
             float top = 1f - HudBottom() / Screen.height;
@@ -463,7 +466,7 @@ namespace DungeonDraft
                     else if (board.Placed(cell)) { sel = -1; }
                     else PlaceCard(sel, cell); // shows why it can't go there
                 }
-                else if (board.Placed(cell)) TakeBack(cell);
+                else if (board.Placed(cell) && !coop) TakeBack(cell);
             }
         }
 
@@ -501,16 +504,23 @@ namespace DungeonDraft
 
         float Show(Ev e)
         {
-            shownHp = Mathf.Max(0, e.heroHp);
-            shownMax = e.heroMax;
-            var hero = dio.hero;
+            bool mine = !coop || e.hero == MyIdx;
+            if (mine) { shownHp = Mathf.Max(0, e.heroHp); shownMax = e.heroMax; }
+            if (coop && e.hero >= 0 && e.hero < partyHp.Count) { partyHp[e.hero] = Mathf.Max(0, e.heroHp); partyMax[e.hero] = e.heroMax; }
+            var hero = coop ? PartyActor(e.hero) : dio.hero;
+            if (hero == null) hero = dio.hero;
             switch (e.kind)
             {
                 case EvKind.Move:
                 {
                     prevCell = heroCell;
                     heroCell = e.cell;
-                    hero.MoveTo(HeroSpot(e.cell, prevCell), 0.34f);
+                    if (coop)
+                    {
+                        for (int k = 0; k < party.Count; k++)
+                            if (party[k] != null && party[k].gameObject.activeSelf && !party[k].Dead) party[k].MoveTo(HeroSpot(e.cell, prevCell) + Formation(k), 0.34f);
+                    }
+                    else hero.MoveTo(HeroSpot(e.cell, prevCell), 0.34f);
                     // monsters in the room the hero walks into notice them
                     var watch = dio.MonstersAt(e.cell);
                     if (watch != null && !skipping)
@@ -557,6 +567,7 @@ namespace DungeonDraft
                         foeNames.Add(e.names[i]);
                     }
                     if (foes.Count > 0) hero.Face(foes[0].transform.position - hero.transform.position);
+                    if (coop && foes.Count > 0) foreach (var pa in party) if (pa != null && !pa.Dead) pa.Face(foes[0].transform.position - pa.transform.position);
                     bool boss = e.cell == GameInfo.Exit && board.boss != null;
                     if (!skipping) dio.FightFocus(foes, boss);
                     float extra = skipping ? 0f : HeroBeforeFight(hero, boss);
@@ -713,6 +724,12 @@ namespace DungeonDraft
                     return 1.0f;
                 case EvKind.HeroDie:
                     hero.Die();
+                    if (coop && !mine)
+                    {
+                        Float(Above(hero, 0.6f), (e.hero < cst.players.Count ? cst.players[e.hero].name : "A hero") + " falls!", Pal.H("FF6040"), 1.2f, true);
+                        sfx.Play("hurt", 0.8f, 0.7f);
+                        return 1.0f;
+                    }
                     dio.Punch(1f, 1.2f);
                     sfx.Play("lose");
                     dio.shake = 1f;
@@ -738,8 +755,8 @@ namespace DungeonDraft
                 }
                 case EvKind.Gold:
                 {
-                    float rx = !skipping && e.a > 0 && !inFight ? RoomAct(hero, "gold") : 0f;
-                    shownGold += e.a;
+                    float rx = !skipping && e.a > 0 && !inFight && mine ? RoomAct(hero, "gold") : 0f;
+                    if (mine) shownGold += e.a;
                     Float(Above(hero, 0.6f), (e.a >= 0 ? "+" : "") + e.a + " gold" + (e.s != null ? "  " + e.s : ""), Pal.H("F2C14E"), 0.95f);
                     if (e.a > 0) { sfx.Play("coin", 0.8f); Fx.Burst(Mid(hero) + Vector3.up * 0.15f, "coins"); }
                     return 0.35f + rx;
@@ -757,7 +774,7 @@ namespace DungeonDraft
                     Float(Above(hero, 0.55f), "+" + e.a + " XP", Pal.H("B48CFF"), 0.75f);
                     return 0.18f;
                 case EvKind.LevelUp:
-                    shownLevel = e.a;
+                    if (mine) shownLevel = e.a;
                     Float(Above(hero, 0.8f), "LEVEL " + e.a + "!", Pal.H("FFE070"), 1.5f, true);
                     Fx.Burst(Mid(hero), "level");
                     sfx.Play("level");
@@ -901,6 +918,7 @@ namespace DungeonDraft
             inFight = false;
             Feats.Record(meta, run, res, killsBefore);
             if (res.died) { EndRun(false); return; }
+            if (coop) CoopAfterWalk();
             if (dio.hero != null) dio.hero.Cheer();
             if (res.victory) { EndRun(true); return; }
             if (run.mode == "normal") meta.bestFloor = Mathf.Max(meta.bestFloor, run.floor);
@@ -980,6 +998,10 @@ namespace DungeonDraft
 
         void EndRun(bool won)
         {
+            if (run != null && run.mode == "daily") PostDaily(run, won);
+            // the game is over for everyone: leave quietly (a "closed" message would cut short a slower phone's walk)
+            if (coop) LeaveCoop(cst == null || cst.phase != 4);
+            bool wasCoop = run != null && run.mode == "coop";
             endWon = won;
             endMode = run.mode;
             endFloor = run.ShownFloor;
@@ -1005,7 +1027,7 @@ namespace DungeonDraft
             }
             endFeats = Feats.Check(meta, run);
             meta.Save();
-            RunState.Clear();
+            if (!wasCoop) RunState.Clear();
             scr = Scr.End;
             sfx.Play(won ? "win" : "lose");
         }
@@ -1046,6 +1068,8 @@ namespace DungeonDraft
 
         void AbandonRun()
         {
+            bool wasCoop = coop || (run != null && run.mode == "coop");
+            if (coop) LeaveCoop();
             if (run != null)
             {
                 endWon = false;
@@ -1056,7 +1080,7 @@ namespace DungeonDraft
                 meta.totalSouls += run.souls;
                 meta.Save();
             }
-            RunState.Clear();
+            if (!wasCoop) RunState.Clear();
             run = null;
             confirmQuit = false;
             ShowTitle();

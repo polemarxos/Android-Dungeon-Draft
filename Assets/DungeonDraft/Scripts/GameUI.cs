@@ -74,8 +74,9 @@ namespace DungeonDraft
             Layout();
             switch (scr)
             {
-                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: case Scr.Book: return Top + 36f * U;
-                case Scr.Build: return Top + 25f * U;
+                case Scr.Title: case Scr.Heroes: case Scr.Unlocks: case Scr.Book: case Scr.Lobby: case Scr.Room: return Top + 36f * U;
+                case Scr.Build: return Top + (coop ? 34f : 25f) * U;
+                case Scr.Walk: return Top + (coop ? 28f : 19f) * U;
                 default: return Top + 19f * U;
             }
         }
@@ -86,8 +87,8 @@ namespace DungeonDraft
             Layout();
             switch (scr)
             {
-                case Scr.Title: return Screen.height - Bot - 71f * U;
-                case Scr.Heroes: case Scr.Unlocks: case Scr.Book: return Screen.height - Bot - 60f * U;
+                case Scr.Title: return Screen.height - Bot - 82f * U;
+                case Scr.Heroes: case Scr.Unlocks: case Scr.Book: case Scr.Lobby: case Scr.Room: return Screen.height - Bot - 60f * U;
                 case Scr.Build: return Screen.height - Bot - 56.5f * U;
                 case Scr.Walk: case Scr.End: return Screen.height - Bot - 16f * U;
                 default: return Top + 19f * U + CampSceneH();
@@ -289,7 +290,10 @@ namespace DungeonDraft
                 case Scr.Camp: DrawHud(); DrawCamp(); break;
                 case Scr.End: DrawEnd(); break;
                 case Scr.Book: DrawBook(); break;
+                case Scr.Lobby: DrawLobby(); break;
+                case Scr.Room: DrawRoom(); break;
             }
+            if (coop && (scr == Scr.Build || scr == Scr.Walk)) DrawPartyStrip(scr == Scr.Build ? Top + 25.5f * U : Top + 19.5f * U);
             blockBase = false;
             DrawFloaters();
             DrawBanner();
@@ -616,7 +620,13 @@ namespace DungeonDraft
                 else hint = "The ghost shows how " + run.H.name.Split(' ')[1] + " will walk. He only leaves the way out for rooms he loves. Tap a placed room to take it back, or press Go.";
                 bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
                 if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: tap one to see where.";
-                Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
+                string cl = coop ? CoopBuildLine() : null;
+                if (cl != null)
+                {
+                    Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 5f * U), cl, 3f, MyTurn ? GoldC : Ink, TextAnchor.MiddleLeft, fBold, false);
+                    Txt(new Rect(det.x + 2.5f * U, det.y + 6f * U, det.width - 5f * U, 7.5f * U), "The ghost shows how the party will walk (" + (cst.Leader != null ? cst.Leader.name : "?") + " leads this floor).", 2.5f, Dim, TextAnchor.UpperLeft, fBody, false);
+                }
+                else Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
             }
 
             // hand
@@ -671,8 +681,17 @@ namespace DungeonDraft
             // buttons
             float bw = (CW - 8f * U) / 4f;
             if (Button(new Rect(X0 + 2f * U, yButtons, bw, 8.5f * U), "Deck " + run.deck.Count, Btn.Normal)) { deckView = true; deckRemove = false; }
-            if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Undo", Btn.Normal, board.Count > 0)) Undo();
-            if (Button(new Rect(X0 + 4f * U + bw * 2f, yButtons, bw * 2f, 8.5f * U), "GO", Btn.Primary, CanGo, 4.6f)) Go();
+            if (coop)
+            {
+                if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Leave", Btn.Normal)) { settings = false; confirmQuit = true; }
+                bool doneAlready = cst != null && MyIdx >= 0 && cst.players[MyIdx].done;
+                if (Button(new Rect(X0 + 4f * U + bw * 2f, yButtons, bw * 2f, 8.5f * U), doneAlready ? "Waiting…" : MyTurn ? "Done" : "Not your turn", Btn.Primary, CoopCanDone, 4f)) CoopDone();
+            }
+            else
+            {
+                if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Undo", Btn.Normal, board.Count > 0)) Undo();
+                if (Button(new Rect(X0 + 4f * U + bw * 2f, yButtons, bw * 2f, 8.5f * U), "GO", Btn.Primary, CanGo, 4.6f)) Go();
+            }
         }
 
         // ---------------------------------------------------------------- walk
@@ -893,7 +912,12 @@ namespace DungeonDraft
 
             float dy = Mathf.Max(y, p.yMax - 10.5f * U);
             string next = run.mode == "daily" ? (Daily.Next(run) >= run.MaxFloor ? "Descend to the final floor" : "Descend to daily floor " + (run.ShownFloor + 1)) : run.floor + 1 == run.MaxFloor ? "Descend to the final floor" : run.ActFloor == GameInfo.FloorsPerAct ? "Descend to " + GameInfo.Acts[run.Act % 3] : "Descend to floor " + (run.floor + 1);
-            if (Button(new Rect(x, dy, w, 9f * U), next, Btn.Primary, true, 3.6f)) Descend();
+            if (coop)
+            {
+                int waitN = cst != null ? cst.campDone.Count : 0, allN = cst != null ? cst.Active : 1;
+                if (Button(new Rect(x, dy, w, 9f * U), coopWaiting ? "Waiting for the party (" + waitN + "/" + allN + ")" : "Ready for the next floor", Btn.Primary, !coopWaiting, 3.4f)) CoopCampDone();
+            }
+            else if (Button(new Rect(x, dy, w, 9f * U), next, Btn.Primary, true, 3.6f)) Descend();
 
             bool keep = blockBase;
             blockBase = OverlayOpen;
@@ -1232,7 +1256,7 @@ namespace DungeonDraft
             Txt(new Rect(X0, y + 10f * U, CW, 12f * U), "DRAFT", 10.5f, GoldC, TextAnchor.MiddleCenter, fTitle);
             Txt(new Rect(X0 + 6f * U, y + 22f * U, CW - 12f * U, 5f * U), GameInfo.Tagline, 3.2f, Ink, TextAnchor.MiddleCenter, fBody);
 
-            float by = Screen.height - Bot - 69f * U;
+            float by = Screen.height - Bot - 80f * U;
             float bx = X0 + 14f * U, bw = CW - 28f * U;
             bool has = RunState.Exists;
             if (has)
@@ -1251,6 +1275,8 @@ namespace DungeonDraft
             if (Button(new Rect(bx, by, bw, 9f * U), "Sanctum   ·   " + meta.souls + " souls", Btn.Normal, true, 3.6f)) { scr = Scr.Unlocks; listScroll = 0f; }
             by += 11f * U;
             if (Button(new Rect(bx, by, bw, 9f * U), "Combo book   ·   " + meta.discovered.Count + " / " + System.Enum.GetValues(typeof(ComboKind)).Length, Btn.Normal, true, 3.6f)) { scr = Scr.Book; listScroll = 0f; }
+            by += 11f * U;
+            if (Button(new Rect(bx, by, bw, 9f * U), "Play together", Btn.Normal, true, 3.6f)) OpenLobby();
             by += 11f * U;
             float hw = (bw - 2f * U) / 2f;
             if (Button(new Rect(bx, by, hw, 8f * U), meta.sound ? "Sound on" : "Sound off", Btn.Ghost, true, 3f)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
@@ -1386,6 +1412,21 @@ namespace DungeonDraft
             }
             else if (Button(b, "Enter the daily dungeon", Btn.Primary, true, 3.4f)) { sfx.Play("door"); StartRun(hd, "daily"); return; }
             float ly = r.yMax + 4f * U;
+            // today's best, from everyone (online)
+            WatchDaily(day);
+            var top = DailyTop();
+            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "TODAY'S BEST" + (net == null || !net.Connected ? "   ·   offline" : ""), 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            ly += 6f * U;
+            if (top.Count == 0) { Txt(new Rect(X0 + 6f * U, ly, CW - 12f * U, 4.5f * U), "No scores yet today. Be the first.", 2.6f, Dim, TextAnchor.MiddleLeft, fBody, false); ly += 5f * U; }
+            for (int i = 0; i < top.Count && i < 6; i++)
+            {
+                var t = top[i];
+                bool me = t.pid == MyPid;
+                string line = (i + 1) + ".  " + t.name + "   " + (t.won ? "cleared" : "floor " + t.floor + "/5") + "   " + t.souls + " souls";
+                Txt(new Rect(X0 + 6f * U, ly, CW - 12f * U, 4.5f * U), line, 2.7f, me ? GoldC : i == 0 ? Pal.H("FFD36A") : Ink, TextAnchor.MiddleLeft, me ? fBold : fBody, false);
+                ly += 5f * U;
+            }
+            ly += 3f * U;
             Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "YOUR LAST DAILIES", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             ly += 6f * U;
             for (int i = meta.dailyLog.Count - 1; i >= 0 && ly < Screen.height - Bot - 18f * U; i--)

@@ -1,0 +1,21 @@
+name: Co-op network test
+# A host and two bot players play a Party run over the real board-games broker (no server changes, topics bg/dungeondraft/v1/).
+on:
+  push:
+    branches: [main, rpg-gear]
+    paths: ['Assets/DungeonDraft/Scripts/**', 'tools/cooptest/**', '.github/workflows/coop-test.yml']
+  workflow_dispatch:
+jobs:
+  coop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Party run against boardgamesagk.duckdns.org:1884
+        run: |
+          cd tools/cooptest
+          dotnet run -c Release -- boardgamesagk.duckdns.org 1884 6 2>&1 | grep -v "warning" | tee coop.log
+          grep -q "COOP TEST OK" coop.log

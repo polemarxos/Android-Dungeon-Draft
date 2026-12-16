@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DungeonDraft
+{
+    // ---------------------------------------------------------------- messages (JSON over MQTT)
+    // Topics under bg/dungeondraft/v1/:
+    //   open/<CODE>   retained: an open room for the lobby list (empty payload = gone)
+    //   r/<CODE>/u    players -> host (CoopUp)
+    //   r/<CODE>/d    host -> players (CoopMsg: state or walk)
+    //   daily/<yyyymmdd>/<pid>  retained: a Daily Dungeon score
+
+    [Serializable] public class CoopPlayer
+    {
+        public string pid, name, hero = "rogue";
+        public bool done, gone;
+        public int hp, max, level;
+    }
+
+    [Serializable] public class CoopPlace { public int x, y, owner; public string card; }
+
+    [Serializable] public class CoopState
+    {
+        public string code, host;
+        public int phase;              // 0 lobby, 1 build, 2 waiting for runs, 3 camp, 4 over
+        public int seed, floor = 1, turn, walkId, rev;
+        public bool won, wiped;
+        public List<CoopPlayer> players = new List<CoopPlayer>();
+        public List<CoopPlace> board = new List<CoopPlace>();
+        public List<string> campDone = new List<string>();
+        public string note;            // a line for everyone ("Maria left")
+
+        public int Index(string pid) { for (int i = 0; i < players.Count; i++) if (players[i].pid == pid) return i; return -1; }
+        public int Active { get { int n = 0; foreach (var p in players) if (!p.gone) n++; return n; } }
+        public CoopPlayer Leader { get { var act = new List<CoopPlayer>(); foreach (var p in players) if (!p.gone) act.Add(p); return act.Count == 0 ? null : act[floor % act.Count]; } }
+
+        public Board MakeBoard(string boss)
+        {
+            var b = new Board { boss = boss };
+            foreach (var c in board) b.Place(new Vector2Int(c.x, c.y), c.card);
+            return b;
+        }
+    }
+
+    [Serializable] public class CoopWalk
+    {
+        public int walkId, floor;
+        public List<Vector2Int> route = new List<Vector2Int>();
+        public List<Ev> evs = new List<Ev>();
+        public List<string> runs = new List<string>();      // in player order (gone players: empty)
+        public List<string> pids = new List<string>();
+        public bool died, victory;
+        public int souls, gold, xp, over, elitesKilled, events, legendaries;
+        public List<string> bosses = new List<string>();
+        public string killer;
+
+        public FloorResult Result()
+        {
+            var r = new FloorResult { died = died, victory = victory, souls = souls, gold = gold, xp = xp, over = over, killer = killer, elitesKilled = elitesKilled, events = events, legendaries = legendaries };
+            r.bosses.AddRange(bosses);
+            return r;
+        }
+    }
+
+    [Serializable] public class CoopMsg
+    {
+        public string t;               // "state", "walk", "closed"
+        public CoopState st;
+        public CoopWalk walk;
+    }
+
+    [Serializable] public class CoopUp
+    {
+        public string t;               // join, hero, leave, start, place, done, run, camp, hb
+        public string pid, name, hero, card, run;
+        public int x, y, floor;
+    }
+
+    [Serializable] public class CoopOpen { public string code, host; public int n, max = 4; public long t; }
+
+    [Serializable] public class DailyScore { public string pid, name, hero; public int day, floor, souls; public bool won; public long t; }
+
+    public static class CoopNet
+    {
+        public const string Root = "bg/dungeondraft/v1/";
+        public static string Up(string code) => Root + "r/" + code + "/u";
+        public static string Down(string code) => Root + "r/" + code + "/d";
+        public static string Open(string code) => Root + "open/" + code;
+        public static string DailyTopic(int day, string pid) => Root + "daily/" + day + "/" + pid;
+        public static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        public static string NewCode(System.Random rng)
+        {
+            const string a = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+            var c = new char[4];
+            for (int i = 0; i < 4; i++) c[i] = a[rng.Next(a.Length)];
+            return new string(c);
+        }
+
+        /// <summary>The run everyone plans the route with: the leader's personality, the shared seed and floor.</summary>
+        public static RunState LeaderRun(CoopState st, string mode = "coop")
+        {
+            var l = st.Leader;
+            var r = new RunState { hero = l != null ? l.hero : "rogue", floor = st.floor, seed = st.seed, mode = mode };
+            r.Fix();
+            return r;
+        }
+    }
+
+    /// <summary>
+    /// The host's side of a Party run: keeps the room, checks turns, runs the party's walk and moves everyone to the next floor.
+    /// It only sees messages and sends messages, so it can be tested without the game around it.
+    /// </summary>
+    public class CoopHost
+    {
+        public CoopState st = new CoopState();
+        public Action<CoopMsg> send;                    // publish to r/<code>/d
+        public Action<CoopOpen> sendOpen;               // publish to open/<code> (null = remove)
+        public Meta meta;
+        readonly Dictionary<string, string> runs = new Dictionary<string, string>();
+        readonly Dictionary<string, float> seen = new Dictionary<string, float>();
+        public CoopWalk lastWalk;
+        float lastBroadcast;
+
+        public CoopHost(string code, CoopPlayer me, int seed, Meta meta)
+        {
+            st.code = code; st.host = me.pid; st.seed = seed;
+            st.players.Add(me);
+            this.meta = meta;
+        }
+
+        void Broadcast(float now)
+        {
+            st.rev++;
+            lastBroadcast = now;
+            send?.Invoke(new CoopMsg { t = "state", st = st });
+            if (st.phase == 0) sendOpen?.Invoke(new CoopOpen { code = st.code, host = st.players.Count > 0 ? st.players[0].name : "?", n = st.players.Count, t = CoopNet.Now });
+        }
+
+        /// <summary>Call often: drops players who went silent, re-sends the state every few seconds.</summary>
+        public void Tick(float now)
+        {
+            if (st.phase == 4) return;
+            bool changed = false;
+            foreach (var p in st.players)
+            {
+                if (p.gone || p.pid == st.host) continue;
+                if (!seen.TryGetValue(p.pid, out float t)) { seen[p.pid] = now; continue; }
+                if (now - t > 30f) { changed |= Drop(p, now); }
+            }
+            if (changed || now - lastBroadcast > 8f) Broadcast(now);
+        }
+
+        bool Drop(CoopPlayer p, float now)
+        {
+            if (st.phase == 0) { st.players.Remove(p); st.note = p.name + " left"; return true; }
+            p.gone = true; p.done = true;
+            st.note = p.name + " left the party";
+            runs.Remove(p.pid);
+            if (st.Active == 0) { st.phase = 4; return true; }
+            if (st.phase == 1 && st.players[st.turn] == p) NextTurn();
+            if (st.phase == 1 && AllDone()) st.phase = 2;
+            TryWalk(now);
+            TryNextFloor();
+            return true;
+        }
+
+        bool AllDone() { foreach (var p in st.players) if (!p.gone && !p.done) return false; return true; }
+
+        void NextTurn()
+        {
+            int n = st.players.Count;
+            for (int k = 1; k <= n; k++)
+            {
+                int i = (st.turn + k) % n;
+                if (!st.players[i].gone && !st.players[i].done) { st.turn = i; return; }
+            }
+        }
+
+        public void Handle(CoopUp u, float now)
+        {
+            if (u == null || string.IsNullOrEmpty(u.pid)) return;
+            seen[u.pid] = now;
+            int me = st.Index(u.pid);
+            switch (u.t)
+            {
+                case "hb": return;
+                case "join":
+                    if (me >= 0) { st.players[me].gone = false; Broadcast(now); return; }
+                    if (st.phase != 0 || st.players.Count >= 4) { Broadcast(now); return; }
+                    st.players.Add(new CoopPlayer { pid = u.pid, name = Clean(u.name), hero = u.hero ?? "rogue" });
+                    st.note = Clean(u.name) + " joined";
+                    break;
+                case "hero":
+                    if (me < 0 || st.phase != 0) return;
+                    st.players[me].hero = u.hero;
+                    break;
+                case "leave":
+                    if (me < 0) return;
+                    if (u.pid == st.host) { Close(); return; }
+                    Drop(st.players[me], now);
+                    break;
+                case "start":
+                    if (u.pid != st.host || st.phase != 0 || st.players.Count < 2) return;
+                    sendOpen?.Invoke(null);
+                    StartFloor();
+                    st.note = "The party sets out";
+                    break;
+                case "place":
+                {
+                    if (st.phase != 1 || me != st.turn || st.players[me].done) return;
+                    var b = st.MakeBoard(null);
+                    var p = new Vector2Int(u.x, u.y);
+                    if (!Db.Cards.ContainsKey(u.card ?? "") || !b.CanPlace(p)) { Broadcast(now); return; }
+                    st.board.Add(new CoopPlace { x = u.x, y = u.y, owner = me, card = u.card });
+                    NextTurn();
+                    break;
+                }
+                case "done":
+                    if (st.phase != 1 || me < 0) return;
+                    st.players[me].done = true;
+                    if (AllDone())
+                    {
+                        if (!st.MakeBoard(null).ReachesExit())
+                        {
+                            // nobody can finish the path: everyone gets another go
+                            foreach (var pl in st.players) if (!pl.gone) pl.done = false;
+                            st.note = "The path doesn't reach the exit yet";
+                        }
+                        else st.phase = 2;
+                    }
+                    else if (st.turn == me) NextTurn();
+                    break;
+                case "run":
+                    if (st.phase != 2 || me < 0 || u.floor != st.floor) return;
+                    runs[u.pid] = u.run;
+                    TryWalk(now);
+                    break;
+                case "camp":
+                    if (st.phase != 3 || me < 0 || u.floor != st.floor) return;
+                    if (!st.campDone.Contains(u.pid)) st.campDone.Add(u.pid);
+                    TryNextFloor();
+                    break;
+            }
+            Broadcast(now);
+        }
+
+        static string Clean(string s)
+        {
+            s = (s ?? "Hero").Trim();
+            if (s.Length > 14) s = s.Substring(0, 14);
+            return s.Length == 0 ? "Hero" : s;
+        }
+
+        void StartFloor()
+        {
+            st.phase = 1;
+            st.board.Clear();
+            st.campDone.Clear();
+            foreach (var p in st.players) p.done = p.gone;
+            // the builder after the last floor's leader starts
+            st.turn = st.floor % Math.Max(1, st.players.Count);
+            if (st.players[st.turn].gone) NextTurn();
+        }
+
+        void TryWalk(float now)
+        {
+            if (st.phase != 2) return;
+            foreach (var p in st.players) if (!p.gone && !runs.ContainsKey(p.pid)) return;
+            var party = new List<RunState>();
+            var order = new List<int>();
+            for (int i = 0; i < st.players.Count; i++)
+            {
+                var p = st.players[i];
+                if (p.gone) continue;
+                RunState r = null;
+                try { r = JsonUtility.FromJson<RunState>(runs[p.pid]); } catch { }
+                if (r == null) continue;
+                r.Fix();
+                r.partySize = st.Active;
+                party.Add(r);
+                order.Add(i);
+            }
+            runs.Clear();
+            if (party.Count == 0) return;
+            var lead = CoopNet.LeaderRun(st);
+            var board = st.MakeBoard(lead.BossId);
+            var route = board.PlanRoute(lead, lead.Rng(9));
+            var sim = new Sim(party, board, meta ?? new Meta());
+            sim.Run(route);
+            var w = new CoopWalk { walkId = ++st.walkId, floor = st.floor, route = route, evs = sim.events, died = sim.result.died, victory = sim.result.victory };
+            var res = sim.result;
+            w.souls = res.souls; w.gold = res.gold; w.xp = res.xp; w.over = res.over; w.killer = res.killer;
+            w.elitesKilled = res.elitesKilled; w.events = res.events; w.legendaries = res.legendaries; w.bosses.AddRange(res.bosses);
+            // events carry the index inside the party; map them back to player slots
+            foreach (var e in w.evs) e.hero = e.hero >= 0 && e.hero < order.Count ? order[e.hero] : 0;
+            for (int i = 0; i < st.players.Count; i++) { w.runs.Add(""); w.pids.Add(st.players[i].pid); }
+            for (int k = 0; k < party.Count; k++)
+            {
+                w.runs[order[k]] = JsonUtility.ToJson(party[k]);
+                var pl = st.players[order[k]];
+                pl.hp = party[k].hp; pl.max = party[k].MaxHp; pl.level = party[k].level;
+            }
+            lastWalk = w;
+            send?.Invoke(new CoopMsg { t = "walk", walk = w });
+            if (w.died || w.victory) { st.phase = 4; st.won = w.victory; st.wiped = w.died; }
+            else { st.phase = 3; st.campDone.Clear(); }
+        }
+
+        void TryNextFloor()
+        {
+            if (st.phase != 3) return;
+            foreach (var p in st.players) if (!p.gone && !st.campDone.Contains(p.pid)) return;
+            st.floor++;
+            StartFloor();
+        }
+
+        public void Close()
+        {
+            st.phase = 4;
+            sendOpen?.Invoke(null);
+            send?.Invoke(new CoopMsg { t = "closed" });
+        }
+    }
+}

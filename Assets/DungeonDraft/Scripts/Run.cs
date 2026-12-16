@@ -229,6 +229,7 @@ namespace DungeonDraft
         public int ShownFloor => mode == "daily" ? Daily.Index(this) : floor;
         public int ShownMax => mode == "daily" ? Daily.Floors : GameInfo.Floors;
         public List<string> mods = new List<string>();      // daily modifiers
+        public int partySize = 1;                            // co-op: heroes in the party (1 = solo)
         public bool BossFloor => ActFloor == 5 || ActFloor == 10;
         public string BossId
         {
@@ -295,7 +296,7 @@ namespace DungeonDraft
             catch (Exception e) { Debug.LogWarning("[DungeonDraft] run load failed: " + e.Message); }
             return null;
         }
-        public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
+        public void Save() { if (mode == "coop") return; PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
         public static void Clear() { PlayerPrefs.DeleteKey(Key); PlayerPrefs.Save(); }
 
         /// <summary>Gives XP; returns the number of levels gained.</summary>
@@ -437,7 +438,9 @@ namespace DungeonDraft
             var pool = new List<string>(deck);
             Shuffle(pool, rng);
             hand.Clear();
-            int n = GameInfo.HandSize + handBonus + extraDraw;
+            // co-op: the shared grid has 9 spaces, so each player holds fewer cards
+            int baseHand = partySize > 1 ? Mathf.Max(3, Mathf.CeilToInt(8f / partySize)) : GameInfo.HandSize;
+            int n = baseHand + handBonus + extraDraw;
             extraDraw = 0;
             for (int i = 0; i < pool.Count && hand.Count < n; i++) hand.Add(pool[i]);
             placed.Clear();

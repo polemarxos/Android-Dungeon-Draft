@@ -42,6 +42,7 @@ namespace DungeonDraft.EditorTools
             PlayerSettings.allowedAutorotateToLandscapeRight = false;
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.06f, 0.05f, 0.08f);
             PlayerSettings.runInBackground = false;
+            PlayerSettings.Android.forceInternetPermission = true;   // Play together and the Daily leaderboard
 
             ApplyIcons();
             AssetDatabase.SaveAssets();

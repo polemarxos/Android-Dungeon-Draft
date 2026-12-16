@@ -29,6 +29,7 @@ namespace DungeonDraft
         Phase,       // boss idx enters its second phase (s = what changes)
     }
 
+    [System.Serializable]
     public class Ev
     {
         public EvKind kind;
@@ -42,6 +43,7 @@ namespace DungeonDraft
         public List<Color> skins;
         public Item item;            // Gear: what was found
         public List<int> elites;     // FightStart: 1 for elite monsters
+        public int hero;             // which hero of the party this is about (0 when playing alone)
     }
 
     public class FloorResult
@@ -74,7 +76,12 @@ namespace DungeonDraft
             public bool Has(string t) => traits != null && System.Array.IndexOf(traits, t) >= 0;
         }
 
-        readonly RunState run;
+        RunState run;                // the hero acting right now (switched by Use in a party)
+        readonly List<RunState> party;
+        int cur;
+        class Ctx { public int atkBuff, defBuff, spdBuff, rage, blocks, manaShield; public float vampCarry; public bool firstBlow, backstab, dead; }
+        readonly Ctx[] ctx;
+        int lootTurn;
         readonly Board board;
         readonly Meta meta;
         readonly System.Random rng;
@@ -87,13 +94,44 @@ namespace DungeonDraft
         Vector2Int at;
         float vampCarry;
 
-        public Sim(RunState run, Board board, Meta meta)
+        public Sim(RunState run, Board board, Meta meta) : this(new List<RunState> { run }, board, meta) { }
+
+        /// <summary>A party of 1 to 4 heroes walking the same floor together (co-op). Index 0 sets the shared dice.</summary>
+        public Sim(List<RunState> party, Board board, Meta meta)
         {
-            this.run = run;
+            this.party = party;
+            run = party[0];
             this.board = board;
             this.meta = meta;
             rng = run.Rng(5);
             combos = board.Combos();
+            ctx = new Ctx[party.Count];
+            for (int k = 0; k < party.Count; k++) ctx[k] = new Ctx { dead = party[k].hp <= 0 };
+            lootTurn = run.floor % party.Count;
+        }
+
+        int N => party.Count;
+        bool Alive(int k) => !ctx[k].dead && party[k].hp > 0;
+        bool AnyAlive() { for (int k = 0; k < N; k++) if (Alive(k)) return true; return false; }
+
+        /// <summary>Switches the acting hero (saves the per-hero fight state of the last one).</summary>
+        void Use(int k)
+        {
+            if (k == cur) return;
+            var c = ctx[cur];
+            c.atkBuff = atkBuff; c.defBuff = defBuff; c.spdBuff = spdBuff; c.rage = rage; c.blocks = blocks; c.manaShield = manaShield;
+            c.vampCarry = vampCarry; c.firstBlow = firstBlow; c.backstab = backstab;
+            cur = k; run = party[k];
+            c = ctx[k];
+            atkBuff = c.atkBuff; defBuff = c.defBuff; spdBuff = c.spdBuff; rage = c.rage; blocks = c.blocks; manaShield = c.manaShield;
+            vampCarry = c.vampCarry; firstBlow = c.firstBlow; backstab = c.backstab;
+        }
+
+        /// <summary>Runs an action for every living hero in turn.</summary>
+        void Each(System.Action a)
+        {
+            for (int k = 0; k < N; k++) if (Alive(k)) { Use(k); a(); }
+            if (Alive(0)) Use(0);
         }
 
         int Atk => Mathf.Max(1, run.Atk + atkBuff);
@@ -102,7 +140,7 @@ namespace DungeonDraft
 
         Ev E(EvKind k, int a = 0, string s = null)
         {
-            var e = new Ev { kind = k, cell = at, a = a, s = s, heroHp = run.hp, heroMax = run.MaxHp };
+            var e = new Ev { kind = k, cell = at, a = a, s = s, heroHp = run.hp, heroMax = run.MaxHp, hero = cur };
             events.Add(e);
             return e;
         }
@@ -158,9 +196,11 @@ namespace DungeonDraft
                 return false;
             }
             run.hp = 0;
+            ctx[cur].dead = true;
+            E(EvKind.HeroDie);
+            if (AnyAlive()) return false;      // the rest of the party fights on
             result.died = true;
             result.killer = killer;
-            E(EvKind.HeroDie);
             return true;
         }
 
@@ -203,7 +243,7 @@ namespace DungeonDraft
             result.goldBefore = run.gold;
             var done = new HashSet<Vector2Int> { GameInfo.Entrance };
             at = GameInfo.Entrance;
-            FloorCurses();
+            Each(FloorCurses);
 
             for (int i = 1; i < route.Count && !result.died; i++)
             {
@@ -212,12 +252,17 @@ namespace DungeonDraft
                 if (done.Contains(at)) continue;
                 done.Add(at);
 
-                if (run.PoisonRes >= 100) run.poison = 0;
-                if (run.poison > 0)
+                bool wiped = false;
+                Each(() =>
                 {
-                    run.poison--;
-                    if (Hurt(1, "Poison")) break;
-                }
+                    if (run.PoisonRes >= 100) run.poison = 0;
+                    if (run.poison > 0)
+                    {
+                        run.poison--;
+                        if (Hurt(1, "Poison")) wiped = true;
+                    }
+                });
+                if (wiped || result.died) break;
 
                 if (at == GameInfo.Exit)
                 {
@@ -250,15 +295,16 @@ namespace DungeonDraft
                 if (over > 0)
                 {
                     result.over = over;
-                    run.gold += over * 4;
+                    for (int k = 0; k < N; k++) party[k].gold += over * 4;
                     result.gold += over * 4;
                     result.souls += over;
                 }
                 result.souls += 1 + (run.ActFloor - 1) / 2 + (run.Act - 1) * 2 + run.Cycle * 3;
                 if (run.floor >= run.MaxFloor) { result.victory = true; result.souls += 30; }
             }
-            result.souls = Mathf.RoundToInt(result.souls * run.soulMul);
-            run.souls += result.souls;
+            int baseSouls = result.souls;
+            for (int k = 0; k < N; k++) party[k].souls += Mathf.RoundToInt(baseSouls * party[k].soulMul);
+            result.souls = Mathf.RoundToInt(baseSouls * party[0].soulMul);
         }
 
         void Room(CardDef card, HashSet<Vector2Int> done)
@@ -278,14 +324,14 @@ namespace DungeonDraft
                         E(EvKind.Text, 0, "Nest!");
                     }
                     if (card.mon.mimic && !run.HasFx("lantern")) E(EvKind.Text, 0, "It's a Mimic!");
-                    Fight(foes, card.name, nest, Elites.Roll(run, at));
+                    Fight(foes, card.name, nest, Elites.Roll(party[0], at));
                     break;
                 }
-                case CardType.Treasure: Treasure(card); break;
-                case CardType.Support: Support(card); break;
-                case CardType.Trap: Trap(card); break;
-                case CardType.Curse: Curse(card); break;
-                case CardType.Event: Event(card); break;
+                case CardType.Treasure: Each(() => Treasure(card)); break;
+                case CardType.Support: Each(() => Support(card)); break;
+                case CardType.Trap: Each(() => Trap(card)); break;
+                case CardType.Curse: Each(() => Curse(card)); break;
+                case CardType.Event: Each(() => Event(card)); break;
             }
         }
 
@@ -386,6 +432,11 @@ namespace DungeonDraft
 
         void Found(Item it)
         {
+            if (N > 1)
+            {
+                // loot goes round the party
+                for (int t = 0; t < N; t++) { int k = (lootTurn + t) % N; if (Alive(k)) { Use(k); lootTurn = k + 1; break; } }
+            }
             bool kept = run.Stash(it);
             result.found.Add(it);
             if (it.R == Rarity.Legendary) result.legendaries++;
@@ -521,6 +572,7 @@ namespace DungeonDraft
         public static int Hit(int atk, int def) => Mathf.Max(1, Mathf.Max(atk - def, Mathf.CeilToInt(atk * ArmourFloor)));
         public static float ArmourFloor = 0.3f;
 
+        public static float CoopMobHp = 0.7f, CoopMobAtk = 0.7f, CoopBossHp = 0.65f;
         public static float HpK = 0.3f, HpK2 = 0.016f, AtkK = 1.1f, DefK = 0.3f, BossHp = 0.85f, BossAtk = 2f, EliteHp = 1.6f;
 
         /// <summary>Returns true if the hero survives.</summary>
@@ -531,14 +583,17 @@ namespace DungeonDraft
             bool gearDrop = false;
             foreach (var room in rooms)
             {
-                for (int k = 0; k < room.mon.count; k++)
+                int count = room.type == CardType.Boss ? room.mon.count : Mathf.Min(room.mon.count * N, Mathf.Max(room.mon.count, 6));
+                for (int k = 0; k < count; k++)
                 {
                     var fo = MakeFoe(room.mon, true);
+                    if (N > 1 && room.type == CardType.Boss) { fo.max = Mathf.RoundToInt(fo.max * CoopBossHp * N); fo.hp = fo.max; }
+                    else if (N > 1) { fo.max = Mathf.Max(1, Mathf.RoundToInt(fo.max * CoopMobHp)); fo.hp = fo.max; fo.atk = Mathf.Max(1, Mathf.RoundToInt(fo.atk * CoopMobAtk)); }
                     if (k == 0 && room == rooms[0] && elite != null && room.type != CardType.Boss) { MakeElite(fo, elite); gearDrop = true; xp += room.mon.xp; gold += room.mon.gold; }
                     foes.Add(fo);
                 }
-                xp += room.mon.xp * room.mon.count;
-                gold += room.mon.gold * room.mon.count;
+                xp += room.mon.xp * count;
+                gold += room.mon.gold * count;
                 gearDrop |= room.mon.dropsGear;
             }
             if (nest) { xp = Mathf.RoundToInt(xp * 1.5f); gold = Mathf.RoundToInt(gold * 1.5f); }
@@ -573,42 +628,52 @@ namespace DungeonDraft
                 Strike(foes, 0, 10, EvKind.HeroHit);
             }
 
-            bool ally = run.HasFx("ally");
-            firstBlow = run.HasFx("firstblow");
-            rage = 0;
-            if (run.HasFx("dawn")) Heal(4);
-            // class passives that act at the start of a fight
-            backstab = run.hero == "rogue";
-            var off = run.Worn(EqSlot.Off);
-            blocks = run.hero == "paladin" && off != null && off.B.slot == ItemSlot.Shield ? (run.SetCount("templar") >= 4 ? 2 : 1) : 0;
-            manaShield = 0;
-            if (run.hero == "wizard")
+            Each(() =>
             {
-                float k = 0.22f * (run.SetCount("archmage") >= 2 ? 1.5f : 1f) * (run.HasFx("bigshield") ? 2f : 1f);
-                manaShield = Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * k));
-                E(EvKind.Text, manaShield, "Mana Shield " + manaShield);
-            }
+                firstBlow = run.HasFx("firstblow");
+                rage = 0;
+                if (run.HasFx("dawn")) Heal(4);
+                // class passives that act at the start of a fight
+                backstab = run.hero == "rogue";
+                var off = run.Worn(EqSlot.Off);
+                blocks = run.hero == "paladin" && off != null && off.B.slot == ItemSlot.Shield ? (run.SetCount("templar") >= 4 ? 2 : 1) : 0;
+                manaShield = 0;
+                if (run.hero == "wizard")
+                {
+                    float k = 0.22f * (run.SetCount("archmage") >= 2 ? 1.5f : 1f) * (run.HasFx("bigshield") ? 2f : 1f);
+                    manaShield = Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * k));
+                    E(EvKind.Text, manaShield, "Mana Shield " + manaShield);
+                }
+            });
             int maxSpd = 0;
             foreach (var fo in foes) maxSpd = Mathf.Max(maxSpd, fo.spd);
-            bool heroFirst = Spd >= maxSpd;
 
             for (int round = 1; round <= 80; round++)
             {
                 if (AllDead(foes)) break;
-                if (heroFirst)
+                // quick heroes strike before the monsters, slow ones after
+                for (int k = 0; k < N && !AllDead(foes); k++)
                 {
-                    HeroTurn(foes, round, ally);
+                    if (!Alive(k)) continue;
+                    Use(k);
+                    if (Spd < maxSpd) continue;
+                    HeroTurn(foes, round, run.HasFx("ally"));
                     if (Blast()) return false;
-                    if (AllDead(foes)) break;
-                    if (FoesTurn(foes, round)) return false;
                 }
-                else
+                if (AllDead(foes)) break;
+                if (N > 1 && round % 3 == 0 && Duo(foes)) { }
+                if (AllDead(foes)) break;
+                if (FoesTurn(foes, round)) return false;
+                for (int k = 0; k < N && !AllDead(foes); k++)
                 {
-                    if (FoesTurn(foes, round)) return false;
-                    HeroTurn(foes, round, ally);
+                    if (!Alive(k)) continue;
+                    Use(k);
+                    if (Spd >= maxSpd) continue;
+                    HeroTurn(foes, round, run.HasFx("ally"));
                     if (Blast()) return false;
                 }
             }
+            if (AnyAlive()) for (int k = N - 1; k >= 0; k--) if (Alive(k)) Use(k);
             spdBuff = spdBefore;
             if (!AllDead(foes))
             {
@@ -616,12 +681,17 @@ namespace DungeonDraft
                 foreach (var fo in foes) if (fo.hp > 0) { fo.hp = 0; E(EvKind.EnemyDie).idx = foes.IndexOf(fo); }
             }
 
-            run.kills += foes.Count;
             foreach (var fo in foes) if (fo.traits != null) result.elitesKilled++;
             foreach (var room in rooms) if (room.type == CardType.Boss) result.bosses.Add(room.id);
             E(EvKind.FightWon, 0, title);
-            Gold(gold);
-            Xp(xp);
+            // every living hero gets an equal share (a party fights N times the monsters)
+            int share = Mathf.Max(1, N);
+            Each(() =>
+            {
+                run.kills += foes.Count;
+                Gold(Mathf.Max(1, gold / share));
+                Xp(Mathf.Max(1, xp / share));
+            });
             if (gearDrop)
             {
                 bool boss = rooms[0].type == CardType.Boss;
@@ -633,9 +703,12 @@ namespace DungeonDraft
                 }
                 else Found(Items.Roll(run, meta, rng, 1, 4));
             }
-            if (run.HasFx("bloodstone")) Heal(2);
-            if (run.hero == "cleric") { E(EvKind.Text, 0, "Blessing"); Heal(Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * (run.SetCount("saint") >= 4 ? 0.25f : 0.1f)))); }
-            if (run.HasPerk("second_wind")) Heal(4);
+            Each(() =>
+            {
+                if (run.HasFx("bloodstone")) Heal(2);
+                if (run.hero == "cleric") { E(EvKind.Text, 0, "Blessing"); Heal(Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * (run.SetCount("saint") >= 4 ? 0.25f : 0.1f)))); }
+                if (run.HasPerk("second_wind")) Heal(4);
+            });
             return true;
         }
 
@@ -752,6 +825,12 @@ namespace DungeonDraft
             {
                 var fo = foes[i];
                 if (fo.hp <= 0) continue;
+                if (N > 1)
+                {
+                    int tgt = PickTarget(fo);
+                    if (tgt < 0) return true;
+                    Use(tgt);
+                }
                 if (blocks > 0)
                 {
                     blocks--;
@@ -847,6 +926,51 @@ namespace DungeonDraft
                 }
             }
             return false;
+        }
+
+        /// <summary>Co-op: monsters hit a random hero; bosses go for the weakest half the time.</summary>
+        int PickTarget(Foe fo)
+        {
+            var alive = new List<int>();
+            for (int k = 0; k < N; k++) if (Alive(k)) alive.Add(k);
+            if (alive.Count == 0) return -1;
+            if (fo.def.bossKind != null && rng.Next(2) == 0)
+            {
+                int w = alive[0];
+                foreach (int k in alive) if (party[k].hp * party[w].MaxHp < party[w].hp * party[k].MaxHp) w = k;
+                return w;
+            }
+            return alive[rng.Next(alive.Count)];
+        }
+
+        /// <summary>Team combos: two living heroes of different classes make a duo move every third round.</summary>
+        bool Duo(List<Foe> foes)
+        {
+            int a = -1, b = -1;
+            for (int k = 0; k < N && b < 0; k++)
+            {
+                if (!Alive(k)) continue;
+                if (a < 0) a = k;
+                else if (party[k].hero != party[a].hero) b = k;
+            }
+            if (a < 0 || b < 0) return false;
+            int t = FirstAlive(foes);
+            if (t < 0) return false;
+            string x = party[a].hero, y = party[b].hero;
+            bool Pair(string p, string q) => (x == p && y == q) || (x == q && y == p);
+            string name; int dmg = Mathf.Max(1, (party[a].Atk + party[b].Atk) / 2);
+            if (Pair("paladin", "wizard")) name = "Aegis Bolt";
+            else if (Pair("rogue", "barbarian")) { name = "Stagger & Stab"; dmg = dmg * 3 / 2; }
+            else if (x == "cleric" || y == "cleric") name = "Holy Light";
+            else if (x == "wizard" || y == "wizard") name = "Arcane Edge";
+            else if (x == "paladin" || y == "paladin") name = "Shield Rush";
+            else name = "Twin Strike";
+            Use(a);
+            var e = Strike(foes, t, dmg, EvKind.AllyHit);
+            e.s = "duo: " + name;
+            if (name == "Holy Light") for (int k = 0; k < N; k++) if (Alive(k)) { Use(k); Heal(Mathf.Max(1, run.MaxHp / 10)); }
+            if (name == "Aegis Bolt") { Use(party[a].hero == "paladin" ? a : b); blocks++; }
+            return true;
         }
 
         static int FirstAlive(List<Foe> foes)
