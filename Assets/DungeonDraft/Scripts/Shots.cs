@@ -237,6 +237,7 @@ namespace DungeonDraft
             yield return ExtraShots();
             yield return ActShots();
             yield return CoopShots();
+            yield return DuelShots();
             yield return ClassShots();
             yield return Soak(5);
 
@@ -546,6 +547,103 @@ namespace DungeonDraft
             coopLoop = false;
             onLoopWalk = null;
             run = null;
+            ShowTitle();
+        }
+
+        /// <summary>Duel without a network: this app against one fake rival, two half-rounds (I build, then I walk).</summary>
+        IEnumerator DuelShots()
+        {
+            meta = new Meta { seenHelp = true, souls = 300, tutorialDone = true };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            ShowTitle();
+            coopLoop = true;
+            PlayerPrefs.SetString("dd_coop_hero", "barbarian");
+            coopCode = "DUEL"; coop = true; coopHosting = true;
+            ResetCoop();
+            run = null;
+            coopHost = new CoopHost(coopCode, new CoopPlayer { pid = MyPid, name = "You", hero = "barbarian" }, 4321, meta);
+            coopHost.st.mode = "duel";
+            coopHost.NoDrops = true;
+            coopHost.send = m => loopDown.Enqueue(m);
+            const string fpid = "RIVAL";
+            RunState rival = null;
+            int rivalHand = -1, rivalRun = -1, rivalCamp = -1;
+            onLoopWalk = w => { int i = w.pids.IndexOf(fpid); if (i >= 0 && !string.IsNullOrEmpty(w.runs[i])) { rival = JsonUtility.FromJson<RunState>(w.runs[i]); rival.Fix(); } };
+            loopUp.Enqueue(new CoopUp { t = "join", pid = fpid, name = "Maria", hero = "cleric" });
+            scr = Scr.Room;
+            yield return Shot("duel_room", 0.8f);
+            SendUp(new CoopUp { t = "start" });
+            var path = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3) };
+            var side = new[] { new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2), new Vector2Int(0, 0), new Vector2Int(2, 0), new Vector2Int(0, 4), new Vector2Int(2, 4) };
+            float guard = 0f; int halves = 0, buildShots = 0;
+            while (guard < 200f && coop && halves < 2)
+            {
+                guard += Time.unscaledDeltaTime;
+                if (cst != null && cst.Duel && cst.phase >= 1 && cst.phase <= 3)
+                {
+                    int me = MyIdx;
+                    var fi = cst.Index(fpid);
+                    // the rival's side
+                    if (cst.phase == 1 && cst.walker == fi && !cst.handIn && rivalHand != cst.half)
+                    {
+                        rivalHand = cst.half;
+                        if (rival == null) { rival = RunState.New(Db.Hero("cleric"), meta, cst.seed); rival.mode = "coop"; }
+                        rival.floor = cst.floor; rival.DrawHand(meta);
+                        loopUp.Enqueue(new CoopUp { t = "hand", pid = fpid, card = string.Join(",", rival.hand) });
+                    }
+                    if (cst.phase == 1 && cst.builder == fi && cst.handIn)
+                    {
+                        var b = cst.MakeBoard(null);
+                        if (cst.duelHand.Count == 0 || cst.GridFull) loopUp.Enqueue(new CoopUp { t = b.ReachesExit() ? "done" : "undo", pid = fpid });
+                        else
+                        {
+                            int need = 0; foreach (var p in path) if (!b.Placed(p)) need++;
+                            var card = cst.duelHand.Find(c => Db.Cards[c].type == CardType.Monster) ?? cst.duelHand[0];
+                            bool pf = Db.Cards[card].type == CardType.Monster || cst.duelHand.Count <= need;
+                            foreach (var p in pf ? path : side) if (b.CanPlace(p)) { loopUp.Enqueue(new CoopUp { t = "place", pid = fpid, card = card, x = p.x, y = p.y }); break; }
+                        }
+                        yield return new WaitForSeconds(0.3f);
+                        if (buildShots == 2) { buildShots++; yield return Shot("duel_rival_builds", 0.2f); }
+                    }
+                    if (cst.phase == 2 && cst.walker == fi && rivalRun != cst.half) { rivalRun = cst.half; rival.hand.Clear(); loopUp.Enqueue(new CoopUp { t = "run", pid = fpid, floor = cst.floor, run = JsonUtility.ToJson(rival) }); }
+                    if (cst.phase == 3 && cst.walker == fi && rivalCamp != cst.half && scr != Scr.Walk) { rivalCamp = cst.half; loopUp.Enqueue(new CoopUp { t = "camp", pid = fpid, floor = cst.floor }); halves++; }
+                    // my side: build the rival's floor
+                    if (cst.phase == 1 && cst.builder == me && cst.handIn && scr == Scr.Build && coopPending == null)
+                    {
+                        var b = cst.MakeBoard(null);
+                        if (buildShots == 0) { buildShots++; yield return Shot("duel_i_build", 0.5f); }
+                        if ((cst.duelHand.Count == 0 || cst.GridFull) && b.ReachesExit()) { if (buildShots == 1) { buildShots++; yield return Shot("duel_i_built", 0.4f); } SendUp(new CoopUp { t = "done" }); }
+                        else if (run.hand.Count > 0)
+                        {
+                            int need = 0; foreach (var p in path) if (!b.Placed(p)) need++;
+                            int ci = run.hand.FindIndex(c => Db.Cards[c].type == CardType.Monster);
+                            bool pf = ci >= 0 || run.hand.Count <= need;
+                            if (ci < 0) ci = 0;
+                            bool placed = false;
+                            foreach (var p in pf ? path : side) if (b.CanPlace(p)) { PlaceCard(ci, p); placed = true; break; }
+                            if (!placed) foreach (var p in path) if (b.CanPlace(p)) { PlaceCard(ci, p); break; }
+                            coopPending = null;
+                            yield return new WaitForSeconds(0.25f);
+                        }
+                    }
+                }
+                if (scr == Scr.Walk)
+                {
+                    bool mine = duelMine == null;
+                    yield return WaitWalk(120f, mine ? "duel_mywalk_" : "duel_watch_", 3f);
+                    if (scr == Scr.Reward) { if (run.offer.Count > 0) RewardPicked(run.offer[0]); while (scr == Scr.Reward && run.pendingPerks > 0 && run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]); }
+                    if (scr == Scr.Reward) EnterCamp(true);
+                    if (scr == Scr.Camp) { yield return Shot("duel_camp", 0.4f); CoopCampDone(); halves++; }
+                    if (scr == Scr.End) { yield return Shot("duel_end", 0.8f); break; }
+                }
+                yield return null;
+            }
+            if (halves < 2 && scr != Scr.End) Fail("duel: only " + halves + " half-rounds played (screen " + scr + ", phase " + (cst != null ? cst.phase : -1) + ")");
+            if (coop) LeaveCoop(false);
+            coopLoop = false;
+            onLoopWalk = null;
+            run = null;
+            duelMine = null;
             ShowTitle();
         }
 

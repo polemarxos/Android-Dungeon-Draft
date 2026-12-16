@@ -124,6 +124,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- screens
         void ShowTitle()
         {
+            duelResult = null;
             scr = Scr.Title;
             run = null;
             board = DemoBoard();
@@ -152,6 +153,7 @@ namespace DungeonDraft
 
         void StartRun(HeroDef h, string mode = "normal")
         {
+            duelResult = null;
             RunState.Clear();
             run = RunState.New(h, meta, 0, mode);
             run.tutorial = !meta.tutorialDone && h.id == "rogue" && mode == "normal";
@@ -377,6 +379,7 @@ namespace DungeonDraft
         {
             TickHitStop();
             CoopUpdate();
+            VoiceUpdate();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
             Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
             float top = 1f - HudBottom() / Screen.height;
@@ -458,7 +461,7 @@ namespace DungeonDraft
             // taps on the board
             if (Input.GetMouseButtonUp(0))
             {
-                if (gui.y < HudBottom() || gui.y > BoardBottomGui()) return;
+                if (gui.y < HudBottom() || gui.y > BoardBottomGui() || OverVoiceButton(gui) || pttHeld) return;
                 if (!dio.ScreenToCell(mouse, out var cell)) { return; }
                 if (sel >= 0)
                 {
@@ -934,6 +937,27 @@ namespace DungeonDraft
             evs = null;
             skipping = false;
             inFight = false;
+            if (coop && cst != null && cst.Duel)
+            {
+                // duel: the watcher goes back to their own hero and waits; the walker goes to camp (or has lost)
+                if (duelMine != null)
+                {
+                    run = duelMine; duelMine = null;
+                    if (cst.phase == 4) { DuelEnd(); return; }
+                    scr = Scr.Build;
+                    board = new Board();
+                    dio.ClearBoard(); dio.SyncBoard(board);
+                    run.hand.Clear();
+                    Toast(cst.players[cst.walker].name + " survived your floor. They're at camp.");
+                    if (cst.phase == 1) DuelState(cst, MyIdx);
+                    return;
+                }
+                if (res.died || cst.phase == 4) { DuelEnd(); return; }
+                Feats.Record(meta, run, res, killsBefore);
+                CheckFeats(); meta.Save();
+                EnterReward(true);
+                return;
+            }
             Feats.Record(meta, run, res, killsBefore);
             if (res.died) { EndRun(false); return; }
             if (coop) CoopAfterWalk();

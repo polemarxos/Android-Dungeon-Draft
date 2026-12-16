@@ -294,6 +294,7 @@ namespace DungeonDraft
                 case Scr.Room: DrawRoom(); break;
             }
             if (coop && (scr == Scr.Build || scr == Scr.Walk)) DrawPartyStrip(scr == Scr.Build ? Top + 25.5f * U : Top + 19.5f * U);
+            DrawVoiceButton();
             blockBase = false;
             DrawFloaters();
             DrawBanner();
@@ -621,11 +622,11 @@ namespace DungeonDraft
                 else hint = "The ghost shows how " + run.H.name.Split(' ')[1] + " will walk. He only leaves the way out for rooms he loves. Tap a placed room to take it back, or press Go.";
                 bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
                 if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: tap one to see where.";
-                string cl = coop ? CoopBuildLine() : null;
+                string cl = coop && cst != null ? (cst.Duel ? DuelLine() : CoopBuildLine()) : null;
                 if (cl != null)
                 {
                     Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 5f * U), cl, 3f, MyTurn ? GoldC : Ink, TextAnchor.MiddleLeft, fBold, false);
-                    Txt(new Rect(det.x + 2.5f * U, det.y + 6f * U, det.width - 5f * U, 7.5f * U), "The ghost shows how the party will walk (" + (cst.Leader != null ? cst.Leader.name : "?") + " leads this floor).", 2.5f, Dim, TextAnchor.UpperLeft, fBody, false);
+                    Txt(new Rect(det.x + 2.5f * U, det.y + 6f * U, det.width - 5f * U, 7.5f * U), cst.Duel ? "The ghost shows how " + cst.players[cst.walker].name + "'s hero will walk. Round " + cst.floor + " of " + CoopState.DuelFloors + "." : "The ghost shows how the party will walk (" + (cst.Leader != null ? cst.Leader.name : "?") + " leads this floor).", 2.5f, Dim, TextAnchor.UpperLeft, fBody, false);
                 }
                 else Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
             }
@@ -682,7 +683,12 @@ namespace DungeonDraft
             // buttons
             float bw = (CW - 8f * U) / 4f;
             if (Button(new Rect(X0 + 2f * U, yButtons, bw, 8.5f * U), "Deck " + run.deck.Count, Btn.Normal)) { deckView = true; deckRemove = false; }
-            if (coop)
+            if (coop && cst != null && cst.Duel)
+            {
+                if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Undo", Btn.Normal, DuelBuilder && cst.board.Count > 0)) SendUp(new CoopUp { t = "undo" });
+                if (Button(new Rect(X0 + 4f * U + bw * 2f, yButtons, bw * 2f, 8.5f * U), DuelBuilder ? "Done" : "Watching…", Btn.Primary, DuelCanDone, 4f)) { SendUp(new CoopUp { t = "done" }); sfx.Play("door", 0.5f); }
+            }
+            else if (coop)
             {
                 if (Button(new Rect(X0 + 3f * U + bw, yButtons, bw, 8.5f * U), "Leave", Btn.Normal)) { settings = false; confirmQuit = true; }
                 bool doneAlready = cst != null && MyIdx >= 0 && cst.players[MyIdx].done;
@@ -1214,10 +1220,11 @@ namespace DungeonDraft
         void DrawEnd()
         {
             float y = Top + 8f * U;
-            Txt(new Rect(X0, y, CW, 12f * U), endWon ? "VICTORY" : "YOUR HERO HAS FALLEN", endWon ? 9f : 6f, endWon ? GoldC : Pal.H("E86A5A"), TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(X0, y, CW, 12f * U), duelResult != null ? (endWon ? "DUEL WON" : "DUEL LOST") : endWon ? "VICTORY" : "YOUR HERO HAS FALLEN", endWon ? 9f : 6f, endWon ? GoldC : Pal.H("E86A5A"), TextAnchor.MiddleCenter, fTitle);
             y += 13f * U;
             string where = endMode == "endless" ? "Abyss floor " + endFloor : "Floor " + endFloor;
             string sub = endWon ? "The Elder Dragon is slain. The deep is yours." : where + (string.IsNullOrEmpty(endKiller) ? "" : (endKiller == "Abandoned" ? "  ·  abandoned" : "  ·  slain by " + endKiller));
+            if (duelResult != null) sub = duelResult;
             Txt(new Rect(X0, y, CW, 6f * U), sub, 3.4f, Ink, TextAnchor.MiddleCenter, fBold);
             y += 7f * U;
             if (endMode == "endless" && meta.endlessBest.Count > 0)
@@ -1604,7 +1611,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- menus
         void DrawSettings()
         {
-            Rect m = Modal(run != null ? 92f : 70f);
+            Rect m = Modal((run != null ? 92f : 70f) + (coop ? 10f : 0f));
             float y = m.y + 3f * U;
             Txt(new Rect(m.x, y, m.width, 7f * U), "MENU", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
@@ -1615,6 +1622,7 @@ namespace DungeonDraft
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), Fx.High ? "Graphics: high" : "Graphics: low (faster)", Btn.Normal)) SetGraphics(!Fx.High);
             y += 10f * U;
+            if (coop) { if (Button(new Rect(x, y, w, 8.5f * U), VoiceModeName, Btn.Normal)) CycleVoice(); y += 10f * U; }
             if (Button(new Rect(x, y, w, 8.5f * U), meta.boardCam ? "Walk camera: board view" : "Walk camera: follow hero", Btn.Normal)) { meta.boardCam = !meta.boardCam; dio.cinematic = !meta.boardCam; if (meta.boardCam) dio.ToBoard(); else if (scr == Scr.Walk) dio.BeginFollow(); meta.Save(); }
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), "How to play", Btn.Normal)) { settings = false; help = true; helpPage = 0; }

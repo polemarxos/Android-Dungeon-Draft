@@ -30,6 +30,17 @@ namespace DungeonDraft
         public List<CoopPlace> board = new List<CoopPlace>();
         public List<string> campDone = new List<string>();
         public string note;            // a line for everyone ("Maria left")
+        // Duel (2 players): one builds the other's floor with the other's own hand, then that hero walks it
+        public string mode = "coop";   // "coop" or "duel"
+        public int builder, walker, half;
+        public List<string> duelHand = new List<string>();
+        public bool handIn;
+        public string winner;          // pid of the duel's winner
+        public string why;             // how the duel ended
+        public bool Duel => mode == "duel";
+        /// <summary>No free spot left that touches the dungeon (a big hand can't always all go down).</summary>
+        public bool GridFull { get { var b = MakeBoard(null); for (int x = 0; x < GameInfo.GridW; x++) for (int y = 0; y < GameInfo.GridH; y++) if (b.CanPlace(new Vector2Int(x, y))) return false; return true; } }
+        public const int DuelFloors = 10;
 
         public int Index(string pid) { for (int i = 0; i < players.Count; i++) if (players[i].pid == pid) return i; return -1; }
         public int Active { get { int n = 0; foreach (var p in players) if (!p.gone) n++; return n; } }
@@ -77,7 +88,7 @@ namespace DungeonDraft
         public int x, y, floor;
     }
 
-    [Serializable] public class CoopOpen { public string code, host; public int n, max = 4; public long t; }
+    [Serializable] public class CoopOpen { public string code, host, mode = "coop"; public int n, max = 4; public long t; }
 
     [Serializable] public class DailyScore { public string pid, name, hero; public int day, floor, souls; public bool won; public long t; }
 
@@ -101,7 +112,7 @@ namespace DungeonDraft
         /// <summary>The run everyone plans the route with: the leader's personality, the shared seed and floor.</summary>
         public static RunState LeaderRun(CoopState st, string mode = "coop")
         {
-            var l = st.Leader;
+            var l = st.Duel ? (st.walker < st.players.Count ? st.players[st.walker] : null) : st.Leader;
             var r = new RunState { hero = l != null ? l.hero : "rogue", floor = st.floor, seed = st.seed, mode = mode };
             r.Fix();
             return r;
@@ -136,7 +147,7 @@ namespace DungeonDraft
             st.rev++;
             lastBroadcast = now;
             send?.Invoke(new CoopMsg { t = "state", st = st });
-            if (st.phase == 0) sendOpen?.Invoke(new CoopOpen { code = st.code, host = st.players.Count > 0 ? st.players[0].name : "?", n = st.players.Count, t = CoopNet.Now });
+            if (st.phase == 0) sendOpen?.Invoke(new CoopOpen { code = st.code, host = st.players.Count > 0 ? st.players[0].name : "?", n = st.players.Count, max = st.Duel ? 2 : 4, mode = st.mode, t = CoopNet.Now });
         }
 
         /// <summary>Call often: drops players who went silent, re-sends the state every few seconds.</summary>
@@ -158,6 +169,13 @@ namespace DungeonDraft
             if (st.phase == 0) { st.players.Remove(p); st.note = p.name + " left"; return true; }
             p.gone = true; p.done = true;
             st.note = p.name + " left the party";
+            if (st.Duel)
+            {
+                st.phase = 4;
+                foreach (var o in st.players) if (o != p) st.winner = o.pid;
+                st.why = p.name + " left the duel";
+                return true;
+            }
             runs.Remove(p.pid);
             if (st.Active == 0) { st.phase = 4; return true; }
             if (st.phase == 1 && st.players[st.turn] == p) NextTurn();
@@ -189,7 +207,7 @@ namespace DungeonDraft
                 case "hb": return;
                 case "join":
                     if (me >= 0) { st.players[me].gone = false; Broadcast(now); return; }
-                    if (st.phase != 0 || st.players.Count >= 4) { Broadcast(now); return; }
+                    if (st.phase != 0 || st.players.Count >= (st.Duel ? 2 : 4)) { Broadcast(now); return; }
                     st.players.Add(new CoopPlayer { pid = u.pid, name = Clean(u.name), hero = u.hero ?? "rogue" });
                     st.note = Clean(u.name) + " joined";
                     break;
@@ -204,9 +222,48 @@ namespace DungeonDraft
                     break;
                 case "start":
                     if (u.pid != st.host || st.phase != 0 || st.players.Count < 2) return;
+                    if (st.Duel && st.players.Count != 2) return;
                     sendOpen?.Invoke(null);
-                    StartFloor();
-                    st.note = "The party sets out";
+                    if (st.Duel) { st.half = 0; StartDuelHalf(); st.note = "The duel begins"; }
+                    else { StartFloor(); st.note = "The party sets out"; }
+                    break;
+                case "hand":
+                    if (!st.Duel || st.phase != 1 || me != st.walker || st.handIn) return;
+                    st.duelHand = new List<string>((u.card ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                    st.duelHand.RemoveAll(c => !Db.Cards.ContainsKey(c));
+                    st.handIn = true;
+                    break;
+                case "undo":
+                {
+                    if (!st.Duel || st.phase != 1 || me != st.builder || st.board.Count == 0) return;
+                    var last = st.board[st.board.Count - 1];
+                    // only take back a room whose removal keeps the rest linked to the entrance
+                    var b = st.MakeBoard(null);
+                    if (!b.CanRemove(new Vector2Int(last.x, last.y))) return;
+                    st.board.RemoveAt(st.board.Count - 1);
+                    st.duelHand.Add(last.card);
+                    break;
+                }
+                case "place" when st.Duel:
+                {
+                    if (st.phase != 1 || me != st.builder || !st.handIn || !st.duelHand.Contains(u.card ?? "")) return;
+                    var b = st.MakeBoard(null);
+                    var p = new Vector2Int(u.x, u.y);
+                    if (!b.CanPlace(p)) { Broadcast(now); return; }
+                    st.board.Add(new CoopPlace { x = u.x, y = u.y, owner = me, card = u.card });
+                    st.duelHand.Remove(u.card);
+                    break;
+                }
+                case "done" when st.Duel:
+                    if (st.phase != 1 || me != st.builder || !st.handIn || (st.duelHand.Count > 0 && !st.GridFull)) return;
+                    if (!st.MakeBoard(null).ReachesExit()) { st.note = "The path must reach the exit"; break; }
+                    st.phase = 2;
+                    break;
+                case "camp" when st.Duel:
+                    if (st.phase != 3 || me != st.walker || u.floor != st.floor) return;
+                    st.half++;
+                    if (st.half % 2 == 0 && st.floor >= CoopState.DuelFloors) EndDuelOnHp();
+                    else StartDuelHalf();
                     break;
                 case "place":
                 {
@@ -268,6 +325,7 @@ namespace DungeonDraft
         void TryWalk(float now)
         {
             if (st.phase != 2) return;
+            if (st.Duel) { DuelWalk(now); return; }
             foreach (var p in st.players) if (!p.gone && !runs.ContainsKey(p.pid)) return;
             var party = new List<RunState>();
             var order = new List<int>();
@@ -315,6 +373,61 @@ namespace DungeonDraft
             foreach (var p in st.players) if (!p.gone && !st.campDone.Contains(p.pid)) return;
             st.floor++;
             StartFloor();
+        }
+
+        // ---------------------------------------------------------------- duel
+        void StartDuelHalf()
+        {
+            st.phase = 1;
+            st.board.Clear();
+            st.duelHand.Clear();
+            st.handIn = false;
+            st.walker = st.half % 2 == 0 ? 1 : 0;     // the guest's hero walks first
+            st.builder = 1 - st.walker;
+            st.turn = st.builder;
+            st.floor = st.half / 2 + 1;
+            foreach (var p in st.players) p.done = false;
+        }
+
+        void DuelWalk(float now)
+        {
+            var w = st.players[st.walker];
+            if (!runs.TryGetValue(w.pid, out var js)) return;
+            runs.Clear();
+            RunState r = null;
+            try { r = JsonUtility.FromJson<RunState>(js); } catch { }
+            if (r == null) return;
+            r.Fix();
+            r.partySize = 1;
+            var board = st.MakeBoard(r.BossId);
+            var route = board.PlanRoute(r, r.Rng(9));
+            var sim = new Sim(r, board, meta ?? new Meta());
+            sim.Run(route);
+            var res = sim.result;
+            var cw = new CoopWalk { walkId = ++st.walkId, floor = st.floor, route = route, evs = sim.events, died = res.died, victory = false };
+            cw.souls = res.souls; cw.gold = res.gold; cw.xp = res.xp; cw.over = res.over; cw.killer = res.killer;
+            cw.elitesKilled = res.elitesKilled; cw.events = res.events; cw.legendaries = res.legendaries; cw.bosses.AddRange(res.bosses);
+            foreach (var e in cw.evs) e.hero = st.walker;
+            for (int i = 0; i < st.players.Count; i++) { cw.runs.Add(i == st.walker ? JsonUtility.ToJson(r) : ""); cw.pids.Add(st.players[i].pid); }
+            w.hp = r.hp; w.max = r.MaxHp; w.level = r.level;
+            lastWalk = cw;
+            if (res.died)
+            {
+                st.phase = 4;
+                st.winner = st.players[st.builder].pid;
+                st.why = w.name + "'s hero fell on floor " + st.floor + (res.killer != null ? " to " + res.killer : "");
+            }
+            else st.phase = 3;
+            send?.Invoke(new CoopMsg { t = "walk", walk = cw });
+        }
+
+        void EndDuelOnHp()
+        {
+            st.phase = 4;
+            var a = st.players[0]; var b = st.players[1];
+            float fa = a.max > 0 ? a.hp / (float)a.max : 0f, fb = b.max > 0 ? b.hp / (float)b.max : 0f;
+            st.winner = fa >= fb ? a.pid : b.pid;
+            st.why = "Both heroes cleared floor " + CoopState.DuelFloors + "; " + (fa >= fb ? a.name : b.name) + " has more HP left";
         }
 
         public void Close()

@@ -138,6 +138,8 @@ namespace DungeonDraft
                 return;
             }
             if (coopCode == null) return;
+            string vp = CoopNet.Root + "r/" + coopCode + "/v/";
+            if (topic.StartsWith(vp)) { OnVoice(topic.Substring(vp.Length), payload); return; }
             if (topic == CoopNet.Up(coopCode))
             {
                 if (coopHosting && coopHost != null) coopHost.Handle(JsonUtility.FromJson<CoopUp>(payload), Time.unscaledTime);
@@ -188,7 +190,7 @@ namespace DungeonDraft
             }
         }
 
-        void HostGame()
+        void HostGame(string mode = "coop")
         {
             EnsureNet(() =>
             {
@@ -197,6 +199,7 @@ namespace DungeonDraft
                 ResetCoop();
                 var me = new CoopPlayer { pid = MyPid, name = MyName, hero = CoopHero.id };
                 coopHost = new CoopHost(coopCode, me, Random.Range(1, 999999), meta);
+                coopHost.st.mode = mode;
                 string code = coopCode;
                 coopHost.send = msg => net.Publish(CoopNet.Down(code), JsonUtility.ToJson(msg));
                 coopHost.sendOpen = o => net.Publish(CoopNet.Open(code), o == null ? "" : JsonUtility.ToJson(o), true);
@@ -260,6 +263,7 @@ namespace DungeonDraft
             cst = s;
             if (s.note != null && s.note != lastNote && !first) Toast(s.note);
             if (s.phase == 0) { if (scr == Scr.Lobby) { scr = Scr.Room; netStatus = null; } return; }
+            if (s.Duel) { DuelState(s, me); return; }
             if (s.phase == 4) return;
             if (s.phase == 1)
             {
@@ -421,13 +425,139 @@ namespace DungeonDraft
             sfx.Play("door", 0.5f);
         }
 
+        // ---------------------------------------------------------------- duel
+        int duelHandHalf = -1, duelRunHalf = -1, duelBuildHalf = -1;
+        RunState duelMine;                    // my own run while I watch my rival's hero walk
+        bool duelEnded;
+        public bool DuelBuilder => coop && cst != null && cst.Duel && cst.builder == MyIdx;
+
+        void DuelState(CoopState s, int me)
+        {
+            if (run == null || run.mode != "coop")
+            {
+                var h = Db.Heroes.Find(x => x.id == s.players[me].hero) ?? Db.Heroes[0];
+                run = RunState.New(h, meta, s.seed);
+                run.mode = "coop";
+                run.partySize = 1;
+                meta.runs++; meta.Save();
+                duelHandHalf = duelRunHalf = duelBuildHalf = -1;
+                duelEnded = false;
+            }
+            if (s.phase == 4)
+            {
+                if (duelEnded || scr == Scr.Walk) return;     // a walk that ends the duel finishes first
+                DuelEnd();
+                return;
+            }
+            if (s.phase == 1)
+            {
+                // my hero walks next: my own way down, then my hand goes to my rival
+                if (s.walker == me && !s.handIn && duelHandHalf != s.half)
+                {
+                    duelHandHalf = s.half;
+                    int oldAct = run.Act;
+                    run.floor = s.floor;
+                    if (run.Act != oldAct) run.EnterAct(run.Act);
+                    if (s.floor > 1) { var curse = run.CurseForFloor(); if (curse != null) run.deck.Add(curse); }
+                    run.DrawHand(meta);
+                    SendUp(new CoopUp { t = "hand", card = string.Join(",", run.hand) });
+                }
+                if (duelBuildHalf != s.half && scr != Scr.Walk && scr != Scr.Reward && (scr != Scr.Camp || coopWaiting)) DuelBeginHalf();
+                else if (scr == Scr.Build) DuelSync();
+            }
+            if (s.phase == 2 && s.walker == me && duelRunHalf != s.half && duelMine == null)
+            {
+                duelRunHalf = s.half;
+                run.hand.Clear();
+                run.placed.Clear();
+                SendUp(new CoopUp { t = "run", floor = s.floor, run = JsonUtility.ToJson(run) });
+            }
+        }
+
+        /// <summary>A new half-round: the builder lays out the walker's floor with the walker's cards.</summary>
+        void DuelBeginHalf()
+        {
+            duelBuildHalf = cst.half;
+            coopWaiting = false;
+            var w = cst.players[cst.walker];
+            var wh = Db.Heroes.Find(x => x.id == w.hero) ?? Db.Heroes[0];
+            var lead = CoopNet.LeaderRun(cst);
+            board = cst.MakeBoard(lead.BossId);
+            Diorama.CurrentRun = lead;
+            dio.SetAct(lead.Act);
+            run.hand.Clear();
+            run.hand.AddRange(cst.duelHand);
+            sel = -1;
+            dio.ClearBoard();
+            dio.SyncBoard(board);
+            dio.ClearPartners(); party.Clear();
+            if (cst.walker == MyIdx) dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
+            else dio.SpawnHero(wh, null, null);
+            dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.12f));
+            dio.hero.Face(Vector3.forward);
+            heroCell = GameInfo.Entrance;
+            scr = Scr.Build;
+            RefreshPlan();
+            shownHp = run.hp; shownMax = run.MaxHp; shownGold = run.gold; shownLevel = run.level;
+            bool me = cst.builder == MyIdx;
+            Banner("Round " + cst.floor + (me ? ": you build" : ": you walk"), me ? "Lay out " + w.name + "'s floor with their own cards" : cst.players[cst.builder].name + " builds your floor");
+            sfx.Play("door", 0.6f);
+        }
+
+        void DuelSync()
+        {
+            bool changed = board.Count != cst.board.Count || run.hand.Count != cst.duelHand.Count;
+            run.hand.Clear();
+            run.hand.AddRange(cst.duelHand);
+            coopPending = null;
+            if (sel >= run.hand.Count) sel = -1;
+            if (!changed) return;
+            var lead = CoopNet.LeaderRun(cst);
+            board = cst.MakeBoard(lead.BossId);
+            dio.SyncBoard(board);
+            RefreshPlan();
+            sfx.Play(DuelBuilder ? "place" : "card", 0.7f);
+        }
+
+        bool DuelCanDone => DuelBuilder && cst.phase == 1 && cst.handIn && (cst.duelHand.Count == 0 || cst.GridFull) && board.ReachesExit();
+
+        string DuelLine()
+        {
+            var w = cst.players[cst.walker];
+            if (cst.phase == 2) return "The floor is ready. " + w.name + "'s hero sets off…";
+            if (DuelBuilder)
+            {
+                if (!cst.handIn) return "Waiting for " + w.name + "'s cards…";
+                if (cst.duelHand.Count > 0 && !cst.GridFull) return "Your turn: place all of " + w.name + "'s cards (" + cst.duelHand.Count + " left). Make it deadly.";
+                return board.ReachesExit() ? "All placed. Press Done to send their hero in." : "The path must reach the exit. Take back a room with Undo.";
+            }
+            return cst.players[cst.builder].name + " is building your floor with your cards…";
+        }
+
+        void DuelEnd()
+        {
+            duelEnded = true;
+            if (duelMine != null) { run = duelMine; duelMine = null; }
+            bool won = cst.winner == MyPid;
+            duelResult = (won ? "You win the duel" : "You lose the duel") + (string.IsNullOrEmpty(cst.why) ? "" : ".  " + cst.why);
+            EndRun(won);
+        }
+
+        string duelResult;
+
         // ---------------------------------------------------------------- walking together
         void OnCoopWalk(CoopWalk w)
         {
             if (w.walkId == coopLastWalk) return;
             coopLastWalk = w.walkId;
             int me = w.pids.IndexOf(MyPid);
-            if (me < 0 || me >= w.runs.Count || string.IsNullOrEmpty(w.runs[me])) return;
+            if (me < 0 || me >= w.runs.Count) return;
+            if (string.IsNullOrEmpty(w.runs[me]))
+            {
+                // duel: my rival's hero walks the floor I built; I watch with their run on screen
+                if (cst == null || !cst.Duel || cst.walker >= w.runs.Count || string.IsNullOrEmpty(w.runs[cst.walker])) return;
+                duelMine = run;
+            }
             var runs = new List<RunState>();
             foreach (var js in w.runs)
             {
@@ -435,16 +565,25 @@ namespace DungeonDraft
                 if (!string.IsNullOrEmpty(js)) { try { r = JsonUtility.FromJson<RunState>(js); r.Fix(); } catch { r = null; } }
                 runs.Add(r);
             }
-            int levelBefore = run != null ? run.level : 1;
-            int goldBefore = run != null ? run.gold : 0;
-            killsBefore = run != null ? run.kills : 0;
-            int hpBefore = run != null ? run.hp : 1;
-            run = runs[me];
+            int who = duelMine != null ? cst.walker : me;
+            int levelBefore = duelMine != null ? runs[who].level : run != null ? run.level : 1;
+            int goldBefore = run != null && duelMine == null ? run.gold : 0;
+            killsBefore = run != null && duelMine == null ? run.kills : 0;
+            int hpBefore = duelMine != null ? (cst.players[who].hp > 0 ? cst.players[who].hp : runs[who].MaxHp) : run != null ? run.hp : 1;
+            run = runs[who];
             run.mode = "coop";
             board = cst != null ? cst.MakeBoard(run.BossId) : board;
             combos = board.Combos();
             route = w.route;
-            SpawnParty(runs);
+            if (cst.Duel)
+            {
+                dio.ClearPartners(); party.Clear(); partyHp.Clear(); partyMax.Clear();
+                var wh = Db.Heroes.Find(x => x.id == run.hero) ?? Db.Heroes[0];
+                dio.SpawnHero(wh, duelMine == null ? Db.Cos(meta.HeroLook(run.hero)) : null, run);
+                dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.12f));
+                dio.hero.Face(Vector3.forward);
+            }
+            else SpawnParty(runs);
             // the party bars start from where everyone was before the walk (first event fixes them)
             for (int i = 0; i < partyHp.Count; i++) if (runs[i] != null) { partyMax[i] = runs[i].MaxHp; if (partyHp[i] <= 0) partyHp[i] = runs[i].MaxHp; }
             evs = w.evs;
@@ -520,7 +659,7 @@ namespace DungeonDraft
             float y = Top + 4f * U;
             Txt(new Rect(X0, y, CW, 8f * U), "PLAY TOGETHER", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
-            Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 5f * U), "Party run for 2–4 players: take turns building, walk the dungeon together.", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 5f * U), "Party: 2–4 players walk together.  Duel: build your rival's floor and try to break their hero.", 2.5f, Dim, TextAnchor.MiddleCenter, fBody, false);
             y += 7f * U;
 
             // name and hero
@@ -540,7 +679,9 @@ namespace DungeonDraft
             y += 24f * U;
 
             bool ready = net != null && net.Connected && !netBusy;
-            if (Button(new Rect(X0 + 4f * U, y, CW - 8f * U, 9f * U), "Host a game", Btn.Primary, ready || !netBusy, 3.8f)) HostGame();
+            float hw2 = (CW - 10f * U) / 2f;
+            if (Button(new Rect(X0 + 4f * U, y, hw2, 9f * U), "Host a party", Btn.Primary, ready || !netBusy, 3.4f)) HostGame("coop");
+            if (Button(new Rect(X0 + 6f * U + hw2, y, hw2, 9f * U), "Host a duel", Btn.Primary, ready || !netBusy, 3.4f)) HostGame("duel");
             y += 11f * U;
             var cs = St(fTitle, 4f, TextAnchor.MiddleCenter, false);
             cs.normal.textColor = GoldC;
@@ -562,7 +703,7 @@ namespace DungeonDraft
                 if (y > Screen.height - Bot - 24f * U) break;
                 Rect r = new Rect(X0 + 4f * U, y, CW - 8f * U, 8.5f * U);
                 Panel(r, 0.9f);
-                Txt(new Rect(r.x + 3f * U, r.y, r.width * 0.6f, r.height), o.host + "'s game   ·   " + o.n + "/" + o.max, 3f, Ink, TextAnchor.MiddleLeft, fBold, false);
+                Txt(new Rect(r.x + 3f * U, r.y, r.width * 0.62f, r.height), o.host + (o.mode == "duel" ? "'s duel" : "'s party") + "   ·   " + o.n + "/" + o.max, 3f, Ink, TextAnchor.MiddleLeft, fBold, false);
                 if (Button(new Rect(r.xMax - 20f * U, r.y + 1f * U, 18f * U, r.height - 2f * U), "Join " + o.code, Btn.Normal, true, 2.8f)) JoinGame(o.code);
                 y += 9.5f * U;
                 shown++;
@@ -585,9 +726,9 @@ namespace DungeonDraft
         {
             Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
             float y = Top + 4f * U;
-            Txt(new Rect(X0, y, CW, 8f * U), "GAME " + coopCode, 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(X0, y, CW, 8f * U), (cst != null && cst.Duel ? "DUEL " : "PARTY ") + coopCode, 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
-            Txt(new Rect(X0, y, CW, 5f * U), coopHosting ? "Share the code. Start when everyone is here (2–4 players)." : "Waiting for the host to start.", 2.7f, Dim, TextAnchor.MiddleCenter, fBody, false);
+            Txt(new Rect(X0, y, CW, 5f * U), coopHosting ? (cst != null && cst.Duel ? "Share the code with your rival. Start when they're here." : "Share the code. Start when everyone is here (2–4 players).") : "Waiting for the host to start.", 2.7f, Dim, TextAnchor.MiddleCenter, fBody, false);
             y += 8f * U;
             if (cst == null) { Txt(new Rect(X0, y, CW, 6f * U), netStatus ?? "Joining…", 3f, Ink, TextAnchor.MiddleCenter, fBold); }
             else
@@ -602,7 +743,7 @@ namespace DungeonDraft
                     Txt(new Rect(r.x + 3f * U, r.y + 5.6f * U, r.width - 6f * U, 4.5f * U), h.name + "  ·  " + h.passive, 2.6f, Dim, TextAnchor.MiddleLeft, fBody, false);
                     y += 12.5f * U;
                 }
-                for (int i = cst.players.Count; i < 4; i++)
+                for (int i = cst.players.Count; i < (cst.Duel ? 2 : 4); i++)
                 {
                     Rect r = new Rect(X0 + 4f * U, y, CW - 8f * U, 11f * U);
                     RRLine(r, new Color(1, 1, 1, 0.12f), 1f, 2f);
@@ -615,8 +756,10 @@ namespace DungeonDraft
                 Txt(new Rect(X0 + 14f * U, y, CW - 28f * U, 7.5f * U), "Your hero: " + hero.name, 3.2f, GoldC, TextAnchor.MiddleCenter, fBold, false);
                 if (Button(new Rect(X0 + CW - 13f * U, y, 9f * U, 7.5f * U), ">", Btn.Ghost, true, 3.4f)) CycleCoopHero(1);
                 y += 10f * U;
-                Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 10f * U), "More players, more monsters: every room holds one per hero, and bosses grow with the party. Mixed classes make duo moves.", 2.5f, Dim, TextAnchor.UpperCenter, fBody, false);
-                if (coopHosting && Button(new Rect(X0 + 8f * U, Screen.height - Bot - 22f * U, CW - 16f * U, 9.5f * U), "Start (" + cst.players.Count + "/4)", Btn.Primary, cst.players.Count >= 2, 4f))
+                Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 10f * U), cst.Duel ? "You build your rival's floor with their own cards, then their hero walks it. Then they build yours. The first hero to fall loses." : "More players, more monsters: every room holds one per hero, and bosses grow with the party. Mixed classes make duo moves.", 2.5f, Dim, TextAnchor.UpperCenter, fBody, false);
+                y += 11f * U;
+                if (Button(new Rect(X0 + CW * 0.2f, y, CW * 0.6f, 7.5f * U), VoiceModeName, Btn.Ghost, true, 3f)) CycleVoice();
+                if (coopHosting && Button(new Rect(X0 + 8f * U, Screen.height - Bot - 22f * U, CW - 16f * U, 9.5f * U), "Start (" + cst.players.Count + "/" + (cst.Duel ? 2 : 4) + ")", Btn.Primary, cst.players.Count >= 2, 4f))
                     SendUp(new CoopUp { t = "start" });
             }
             if (netStatus != null && cst != null) Txt(new Rect(X0, Screen.height - Bot - 28f * U, CW, 5f * U), netStatus, 2.7f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
@@ -633,11 +776,12 @@ namespace DungeonDraft
             {
                 var p = cst.players[i];
                 Rect r = new Rect(X0 + 2f * U + i * (w + gap), y, w, 7.5f * U);
-                bool turn = cst.phase == 1 && cst.turn == i && !p.done;
+                bool turn = cst.Duel ? (cst.phase == 1 ? cst.builder == i : cst.walker == i) : cst.phase == 1 && cst.turn == i && !p.done;
                 RR(r, new Color(0.08f, 0.07f, 0.1f, p.gone ? 0.4f : 0.88f), 1.5f);
                 if (turn) RRLine(r, new Color(1f, 0.82f, 0.35f, 0.6f + 0.4f * Mathf.Sin(Time.time * 5f)), U * 0.45f, 1.5f);
+                if (Speaking(p.pid)) RRLine(r, new Color(0.35f, 1f, 0.55f, 0.95f), U * 0.55f, 1.5f);
                 var h = Db.Heroes.Find(x => x.id == p.hero) ?? Db.Heroes[0];
-                string label = (p.pid == MyPid ? "You" : p.name) + (p.gone ? " (left)" : cst.phase == 1 && p.done ? " ✓" : "");
+                string label = (p.pid == MyPid ? "You" : p.name) + (p.gone ? " (left)" : cst.Duel ? (i == cst.builder ? " · builds" : " · walks") : cst.phase == 1 && p.done ? " ✓" : "");
                 FitTxt(new Rect(r.x + 1f * U, r.y + 0.3f * U, r.width - 2f * U, 3.8f * U), label, 2.3f, p.pid == MyPid ? GoldC : Ink, fBold);
                 float hp = i < partyHp.Count && scr == Scr.Walk ? partyHp[i] : p.hp, mx = i < partyMax.Count && scr == Scr.Walk ? partyMax[i] : p.max;
                 if (p.pid == MyPid && run != null) { hp = scr == Scr.Walk ? shownHp : run.hp; mx = run.MaxHp; }

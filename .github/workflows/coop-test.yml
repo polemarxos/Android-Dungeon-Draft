@@ -19,3 +19,8 @@ jobs:
           cd tools/cooptest
           dotnet run -c Release -- boardgamesagk.duckdns.org 1884 6 2>&1 | grep -v "warning" | tee coop.log
           grep -q "COOP TEST OK" coop.log
+      - name: Duel against boardgamesagk.duckdns.org:1884
+        run: |
+          cd tools/cooptest
+          dotnet run -c Release -- boardgamesagk.duckdns.org 1884 6 duel 2>&1 | grep -v "warning" | tee duel.log
+          grep -q "COOP TEST OK" duel.log
