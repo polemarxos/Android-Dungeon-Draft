@@ -224,7 +224,11 @@ namespace DungeonDraft
         /// <summary>Times the Endless Abyss has gone round all three acts (makes monsters tougher).</summary>
         public int Cycle => (floor - 1) / (GameInfo.FloorsPerAct * 3);
         public int ActFloor => (floor - 1) % GameInfo.FloorsPerAct + 1;
-        public int MaxFloor => mode == "endless" ? 9999 : GameInfo.Floors;
+        public int MaxFloor => mode == "endless" ? 9999 : mode == "daily" ? Daily.Depth(daily, Daily.Floors) : GameInfo.Floors;
+        /// <summary>The floor number players see (the Daily counts 1 to 5).</summary>
+        public int ShownFloor => mode == "daily" ? Daily.Index(this) : floor;
+        public int ShownMax => mode == "daily" ? Daily.Floors : GameInfo.Floors;
+        public List<string> mods = new List<string>();      // daily modifiers
         public bool BossFloor => ActFloor == 5 || ActFloor == 10;
         public string BossId
         {
@@ -265,7 +269,7 @@ namespace DungeonDraft
                 soulMul = (1f + 0.1f * asc) * (1f + 0.05f * meta.Level("harvest")),
             };
             r.mode = mode;
-            if (mode == "daily") r.daily = seed;
+
             r.Fix();
             var rng0 = new System.Random(r.seed);
             var start = Items.StartGear(h.id);
@@ -275,6 +279,7 @@ namespace DungeonDraft
             if (asc >= 2) r.deck.Add("haunted_corridor");
             if (asc >= 8) r.deck.Add("cursed_idol");
             r.hp = r.MaxHp;
+            if (mode == "daily") Daily.Setup(r, seed);
             return r;
         }
 

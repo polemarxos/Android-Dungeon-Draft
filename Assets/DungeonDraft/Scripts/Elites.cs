@@ -27,8 +27,9 @@ namespace DungeonDraft
         public static float Chance(RunState run)
         {
             if (run.floor < 3) return 0f;
-            float c = 0.06f + 0.02f * (run.ActFloor - 1) + 0.07f * (run.Act - 1) + 0.02f * run.asc + 0.12f * run.Cycle;
-            return Mathf.Clamp(c, 0f, 0.55f);
+            float c = 0.06f + 0.02f * (run.ActFloor - 1) + 0.07f * (run.Act - 1) + 0.02f * run.asc + 0.12f * run.Cycle
+                      + (run.mode == "daily" ? 0.12f : 0f) + (Daily.Has(run, "elites") ? 0.3f : 0f);
+            return Mathf.Clamp(c, 0f, Daily.Has(run, "elites") ? 0.8f : 0.55f);
         }
 
         /// <summary>Traits of the first monster in this room, or null if it's an ordinary one.</summary>

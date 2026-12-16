@@ -352,7 +352,7 @@ namespace DungeonDraft
             Panel(p);
             float x = p.x + 2.5f * U;
             // row 1: floor and hero
-            string floorTxt = run.mode == "endless" ? "ABYSS " + run.floor : "FLOOR " + run.floor + " / " + run.MaxFloor;
+            string floorTxt = run.mode == "endless" ? "ABYSS " + run.floor : run.mode == "daily" ? "DAILY " + run.ShownFloor + " / " + Daily.Floors : "FLOOR " + run.floor + " / " + run.MaxFloor;
             Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
             if (run.asc > 0) Txt(new Rect(x + (run.BossFloor ? 41f : 30f) * U, p.y + 1.2f * U, 14f * U, 5f * U), "A" + run.asc, 3f, Pal.H("C08AFF"), TextAnchor.MiddleLeft, fTitle);
@@ -714,7 +714,7 @@ namespace DungeonDraft
             Rect p = new Rect(X0 + 2f * U, y0, CW - 4f * U, Screen.height - Bot - y0 - 2f * U);
             Panel(p);
             float y = p.y + 2f * U;
-            Txt(new Rect(p.x, y, p.width, 7f * U), "FLOOR " + run.floor + " CLEARED", 5f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Txt(new Rect(p.x, y, p.width, 7f * U), (run.mode == "daily" ? "DAILY FLOOR " + run.ShownFloor : "FLOOR " + run.floor) + " CLEARED", 5f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 8f * U;
             if (res != null)
             {
@@ -807,7 +807,7 @@ namespace DungeonDraft
             y += 6.2f * U;
 
             // rest
-            bool canRest = run.gold >= run.HealPrice && run.hp < run.MaxHp;
+            bool canRest = run.gold >= run.HealPrice && run.hp < run.MaxHp && !Daily.Has(run, "norest");
             if (Button(new Rect(x, y, w, 7.5f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.25f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3f)) Rest();
             y += 8.8f * U;
 
@@ -892,7 +892,7 @@ namespace DungeonDraft
             y += 8.8f * U;
 
             float dy = Mathf.Max(y, p.yMax - 10.5f * U);
-            string next = run.floor + 1 == run.MaxFloor ? "Descend to the final floor" : run.ActFloor == GameInfo.FloorsPerAct ? "Descend to " + GameInfo.Acts[run.Act % 3] : "Descend to floor " + (run.floor + 1);
+            string next = run.mode == "daily" ? (Daily.Next(run) >= run.MaxFloor ? "Descend to the final floor" : "Descend to daily floor " + (run.ShownFloor + 1)) : run.floor + 1 == run.MaxFloor ? "Descend to the final floor" : run.ActFloor == GameInfo.FloorsPerAct ? "Descend to " + GameInfo.Acts[run.Act % 3] : "Descend to floor " + (run.floor + 1);
             if (Button(new Rect(x, dy, w, 9f * U), next, Btn.Primary, true, 3.6f)) Descend();
 
             bool keep = blockBase;
@@ -1296,7 +1296,7 @@ namespace DungeonDraft
                 if (!EndlessOpen && heroMode == "endless") heroMode = "normal";
                 y += 8.5f * U;
                 string info = heroMode == "endless" ? "No bottom: the acts repeat and get harder each lap." + (meta.endlessBest.Count > 0 ? "  Best: floor " + meta.endlessBest[0] : "")
-                    : heroMode == "daily" ? "One dungeon a day, the same for everyone. Today's hero, no Sanctum bonuses, one try."
+                    : heroMode == "daily" ? "5 brutal floors a day, the same for everyone. Today's hero and rules, no Sanctum bonuses, one try."
                     : EndlessOpen ? "30 floors in three acts: the Crypt, the Sewers and the Ice Caves." : "30 floors in three acts.  Reach Act II to open the Endless Abyss.";
                 Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 5f * U), info, 2.5f, Dim, TextAnchor.MiddleCenter, fBody, false);
                 y += 6.5f * U;
@@ -1356,9 +1356,20 @@ namespace DungeonDraft
             int day = Feats.Today;
             var hd = Feats.DailyHero(day);
             string done = Feats.DailyEntry(meta, day);
-            Rect r = new Rect(X0 + 4f * U, y + 4f * U, CW - 8f * U, 40f * U);
+            Rect r = new Rect(X0 + 4f * U, y + 4f * U, CW - 8f * U, 58f * U);
             Panel(r);
             float x = r.x + 4f * U;
+            {
+                // rules of the day: act, length, modifiers
+                float my = r.y + 27.5f * U;
+                Txt(new Rect(x, my, r.width - 8f * U, 4.5f * U), "5 floors in " + GameInfo.Acts[Daily.ActFor(day) - 1] + "  ·  mini boss on 3, boss on 5  ·  start at level " + Daily.StartLevel(Daily.Depth(day, 1)) + " with " + Daily.GearCount + " rare items", 2.4f, Dim, TextAnchor.MiddleLeft, fBody, false);
+                my += 5.5f * U;
+                foreach (var m in Daily.ModsFor(day))
+                {
+                    Txt(new Rect(x, my, r.width - 8f * U, 4.5f * U), m.name.ToUpperInvariant() + ":  " + m.text, 2.7f, Pal.H("FF9A7A"), TextAnchor.MiddleLeft, fBold, false);
+                    my += 5f * U;
+                }
+            }
             Txt(new Rect(x, r.y + 2f * U, r.width - 8f * U, 6f * U), "DAILY DUNGEON  ·  " + System.DateTime.Now.ToString("d MMM yyyy"), 3.4f, Pal.H("FFD36A"), TextAnchor.MiddleLeft, fTitle);
             Txt(new Rect(x, r.y + 9f * U, r.width - 8f * U, 6f * U), hd.name.ToUpperInvariant(), 4.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             Txt(new Rect(x, r.y + 15f * U, r.width - 8f * U, 5f * U), hd.text, 2.6f, Ink, TextAnchor.UpperLeft, fBody, false);

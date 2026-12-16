@@ -355,6 +355,13 @@ namespace DungeonDraft
             yield return Shot("sanctum_feats");
             unlockTab = 0;
 
+            // a daily run: 5 floors, today's rules, deep start
+            run = RunState.New(Daily.HeroFor(Feats.Today), meta, 0, "daily");
+            if (run.ShownFloor != 1 || run.MaxFloor <= run.floor) Fail("daily: bad floors " + run.floor + "/" + run.MaxFloor);
+            BeginFloor(true);
+            AutoBuild();
+            yield return Shot("daily_floor1", 1.0f);
+
             // combo badges on the hand
             run = RunState.New(Db.Hero("rogue"), meta, 77);
             run.floor = 2;

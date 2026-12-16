@@ -87,7 +87,7 @@ namespace DungeonDraft
 
         // ---------------------------------------------------------------- daily dungeon
         public static int Today => int.Parse(System.DateTime.Now.ToString("yyyyMMdd"));
-        public static HeroDef DailyHero(int day) => Db.Heroes[(int)(System.DateTime.ParseExact(day.ToString(), "yyyyMMdd", null).Ticks / System.TimeSpan.TicksPerDay % Db.Heroes.Count)];
+        public static HeroDef DailyHero(int day) => Daily.HeroFor(day);
         public static string DailyEntry(Meta m, int day) => m.dailyLog.FirstOrDefault(s => s.StartsWith(day + " "));
     }
 }

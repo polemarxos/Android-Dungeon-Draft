@@ -197,7 +197,7 @@ namespace DungeonDraft
             scr = Scr.Build;
             RefreshPlan();
             shownHp = run.hp; shownMax = run.MaxHp; shownGold = run.gold;
-            Banner(run.floor == GameInfo.Floors ? "Final floor" : "Floor " + run.floor, run.BossFloor ? "A boss waits at the exit" : "Danger target " + run.DangerTarget);
+            Banner(run.floor == run.MaxFloor ? "Final floor" : (run.mode == "daily" ? "Daily floor " + run.ShownFloor : "Floor " + run.floor), run.BossFloor ? "A boss waits at the exit" : "Danger target " + run.DangerTarget);
             if (run.BossFloor) sfx.Play("roar", 0.5f);
             else sfx.Play("door", 0.6f);
         }
@@ -961,7 +961,7 @@ namespace DungeonDraft
         void Descend()
         {
             int oldAct = run.Act;
-            run.floor++;
+            run.floor = run.mode == "daily" ? Daily.Next(run) : run.floor + 1;
             if (run.Act != oldAct)
             {
                 int n = run.EnterAct(run.Act);
@@ -982,7 +982,7 @@ namespace DungeonDraft
         {
             endWon = won;
             endMode = run.mode;
-            endFloor = run.floor;
+            endFloor = run.ShownFloor;
             endKiller = res != null ? res.killer : null;
             endSouls = run.souls;
             meta.souls += run.souls;
@@ -1000,7 +1000,7 @@ namespace DungeonDraft
             }
             else if (run.mode == "daily" && Feats.DailyEntry(meta, run.daily) == null)
             {
-                meta.dailyLog.Add(run.daily + " " + run.hero + " " + run.floor + " " + run.souls + (won ? " won" : ""));
+                meta.dailyLog.Add(run.daily + " " + run.hero + " " + run.ShownFloor + " " + run.souls + (won ? " won" : ""));
                 if (meta.dailyLog.Count > 60) meta.dailyLog.RemoveAt(0);
             }
             endFeats = Feats.Check(meta, run);
@@ -1049,7 +1049,7 @@ namespace DungeonDraft
             if (run != null)
             {
                 endWon = false;
-                endFloor = run.floor;
+                endFloor = run.ShownFloor;
                 endKiller = "Abandoned";
                 endSouls = run.souls;
                 meta.souls += run.souls;
@@ -1074,7 +1074,7 @@ namespace DungeonDraft
 
         void Rest()
         {
-            if (run.gold < run.HealPrice || run.hp >= run.MaxHp) return;
+            if (run.gold < run.HealPrice || run.hp >= run.MaxHp || Daily.Has(run, "norest")) return;
             run.gold -= run.HealPrice;
             run.hp = Mathf.Min(run.MaxHp, run.hp + Mathf.CeilToInt(run.MaxHp * 0.25f));
             sfx.Play("heal");

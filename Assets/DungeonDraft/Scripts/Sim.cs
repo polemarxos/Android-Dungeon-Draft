@@ -109,7 +109,7 @@ namespace DungeonDraft
 
         void Gold(int amount, string why = null)
         {
-            if (amount > 0) amount = Mathf.Max(1, Mathf.RoundToInt(amount * run.GoldMul));
+            if (amount > 0) amount = Mathf.Max(1, Mathf.RoundToInt(amount * run.GoldMul * (Daily.Has(run, "poor") ? 0.5f : 1f)));
             run.gold = Mathf.Max(0, run.gold + amount);
             result.gold += amount;
             E(EvKind.Gold, amount, why);
@@ -471,8 +471,9 @@ namespace DungeonDraft
 
         Foe MakeFoe(MonsterDef m, bool scale)
         {
-            int f = run.floor - 1;
+            int f = run.floor - 1 + (run.mode == "daily" ? Daily.Extra : 0);
             float hpScale = scale ? 1f + HpK * f + HpK2 * f * f : 1f;
+            if (Daily.Has(run, "giants")) hpScale *= 1.4f;
             hpScale *= 1f + 0.5f * run.Cycle;     // each lap of the Endless Abyss
             var foe = new Foe
             {
@@ -492,9 +493,12 @@ namespace DungeonDraft
                 int bi = Mathf.Max(0, (run.floor - 1) / 5);          // 0 on floor 5, 5 on floor 30
                 foe.max = Mathf.RoundToInt(foe.max * (BossHp + 0.15f * bi));
                 foe.atk += Mathf.RoundToInt(BossAtk * (run.Act - 1)) + bi / 2;
+                if (run.mode == "daily") { foe.max = Mathf.RoundToInt(foe.max * Daily.BossHp); foe.atk = Mathf.RoundToInt(foe.atk * Daily.BossAtk); }
             }
             foe.max = Mathf.Max(1, Mathf.RoundToInt(foe.max * hpMul));
             if (run.Asc(4)) foe.atk += 1;
+            if (Daily.Has(run, "thick")) foe.def_ += 2;
+            if (Daily.Has(run, "blood")) foe.atk = Mathf.CeilToInt(foe.atk * 1.25f);
             if (boss && run.Asc(10)) foe.atk += 1;
             foe.hp = foe.max;
             return foe;
