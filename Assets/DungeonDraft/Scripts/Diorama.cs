@@ -859,6 +859,12 @@ namespace DungeonDraft
                     // (big bosses: climb higher rather than back away, so room walls never get between camera and fight)
                     wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.9f + fightBoss * 0.4f + tall * 3.0f);
                     var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f + tall * 0.35f);
+                    if (tall > 0.05f)
+                    {
+                        // giant foes: a steep view from the south, high above the room walls, so nothing can block it
+                        wantPos = fightMid + Vector3.back * (1.1f + tall * 1.4f - punch * 0.3f) + Vector3.up * (2.6f + tall * 2.4f - punch * 0.4f);
+                        look = fightMid + Vector3.up * (0.25f + tall * 0.3f);
+                    }
                     wantRot = Quaternion.LookRotation(look - wantPos);
                     wantFov = 42f - punch * 7f;
                 }
