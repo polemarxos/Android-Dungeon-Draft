@@ -268,6 +268,74 @@ namespace DungeonDraft
         public Material lit, glow;
         Light moon;
         PostFX post;
+
+        // ---------------------------------------------------------------- hero portrait (camp equipment screen)
+        public const int PortraitLayer = 29;
+        Camera pCam;
+        RenderTexture pRT;
+        Transform pRoot;
+        Rig pRig;
+        float pYaw = 200f;
+        int pWanted = -10;
+
+        /// <summary>Rebuilds the turning 3D portrait of the hero in their current gear.</summary>
+        public void BuildPortrait(HeroDef h, CosmeticDef look, RunState run)
+        {
+            if (!Kit.Ready) return;
+            if (pRoot == null)
+            {
+                pRoot = new GameObject("Portrait").transform;
+                pRoot.position = new Vector3(0, -60f, 0);
+                var cgo = new GameObject("Portrait camera");
+                cgo.transform.SetParent(pRoot, false);
+                pCam = cgo.AddComponent<Camera>();
+                pCam.cullingMask = 1 << PortraitLayer;
+                pCam.clearFlags = CameraClearFlags.SolidColor;
+                pCam.backgroundColor = new Color(0.08f, 0.07f, 0.1f, 1f);
+                pCam.fieldOfView = 26f;
+                pCam.nearClipPlane = 0.05f; pCam.farClipPlane = 10f;
+                pCam.transform.localPosition = new Vector3(0, 0.36f, -1.55f);
+                pCam.transform.localRotation = Quaternion.Euler(6f, 0, 0);
+                pRT = new RenderTexture(320, 384, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "portrait" };
+                pCam.targetTexture = pRT;
+                pCam.enabled = false;
+                foreach (var (dir, col, inten) in new[] { (new Vector3(40, 150, 0), new Color(1f, 0.9f, 0.78f), 1.25f), (new Vector3(20, -40, 0), new Color(0.55f, 0.6f, 1f), 0.55f), (new Vector3(-10, 0, 0), new Color(1f, 0.7f, 0.45f), 0.6f) })
+                {
+                    var lg = new GameObject("portrait light");
+                    lg.transform.SetParent(pRoot, false);
+                    lg.transform.localRotation = Quaternion.Euler(dir);
+                    var l = lg.AddComponent<Light>();
+                    l.type = LightType.Directional; l.color = col; l.intensity = inten; l.cullingMask = 1 << PortraitLayer; l.shadows = LightShadows.None;
+                }
+                var disc = new MB();
+                disc.Disc(new Vector3(0, 0.002f, 0), 0.24f, 24, Pal.H("2A2430"));
+                disc.Disc(new Vector3(0, 0.004f, 0), 0.2f, 24, Pal.H("3A3242"));
+                var dg = new GameObject("plinth");
+                dg.transform.SetParent(pRoot, false);
+                dg.AddComponent<MeshFilter>().sharedMesh = disc.ToMesh("plinth");
+                dg.AddComponent<MeshRenderer>().sharedMaterial = lit;
+                dg.layer = PortraitLayer;
+            }
+            if (pRig != null && pRig.root != null) Destroy(pRig.root);
+            pRig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null, run), pRoot);
+            if (pRig == null) return;
+            Kit.SetLayer(pRig.root, PortraitLayer);
+            foreach (var r in pRig.rends) if (r != null) r.shadowCastingMode = ShadowCastingMode.Off;
+            if (pRig.Has(pRig.idle)) pRig.Play(pRig.idle);
+        }
+
+        /// <summary>The portrait texture; call every frame it's on screen (the camera only renders while it's shown).</summary>
+        public Texture Portrait() { pWanted = Time.frameCount; return pRT; }
+
+        void UpdatePortrait()
+        {
+            if (pCam == null) return;
+            bool on = Time.frameCount - pWanted <= 2 && pRig != null;
+            pCam.enabled = on;
+            if (!on) return;
+            pYaw += Time.unscaledDeltaTime * 22f;
+            if (pRig.root != null) pRig.root.transform.localRotation = Quaternion.Euler(0, pYaw, 0);
+        }
         ReflectionProbe probe;
         float probeDirty = -1f;   // seconds until the reflections are re-rendered (after the board changes)
 
@@ -366,7 +434,7 @@ namespace DungeonDraft
             cam.fieldOfView = 32f;
             cam.nearClipPlane = 0.2f;
             cam.farClipPlane = 40f;
-            cam.cullingMask = ~(1 << 30);
+            cam.cullingMask = ~((1 << 30) | (1 << PortraitLayer));
             post = cam.GetComponent<PostFX>() ?? cam.gameObject.AddComponent<PostFX>();
             ApplyQuality();
 
@@ -719,6 +787,7 @@ namespace DungeonDraft
         void LateUpdate()
         {
             UpdateCamera(Mathf.Min(Time.deltaTime, 0.1f));
+            UpdatePortrait();
             if (shake > 0f)
             {
                 shake = Mathf.Max(0f, shake - Time.deltaTime * 2.5f);

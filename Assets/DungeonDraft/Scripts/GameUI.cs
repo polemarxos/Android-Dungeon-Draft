@@ -99,7 +99,7 @@ namespace DungeonDraft
         float CampSceneH()
         {
             float avail = (Screen.height - Top - Bot) / U - 19f;
-            return Mathf.Clamp(avail - 165f, 10f, 60f) * U;
+            return Mathf.Clamp(avail - 178f, 0f, 30f) * U;
         }
 
         // ---------------------------------------------------------------- primitives
@@ -773,14 +773,21 @@ namespace DungeonDraft
 
         void HeroStatsBox(Rect r)
         {
-            float lh = r.height / 6.2f;
-            float y = r.y + lh * 0.3f;
-            Txt(new Rect(r.x, y, r.width, lh), run.H.name, 2.6f, GoldC, TextAnchor.MiddleCenter, fTitle, false);
+            // turning 3D portrait of the hero in their gear, stats beside it
+            var tex = dio.Portrait();
+            float pw = r.width * 0.46f;
+            if (tex != null) GUI.DrawTexture(new Rect(r.x + 0.4f * U, r.y + 0.4f * U, pw, r.height - 0.8f * U), tex, ScaleMode.ScaleAndCrop, false);
+            r = new Rect(r.x + pw + 0.6f * U, r.y, r.width - pw - 1f * U, r.height);
+            float lh = r.height / 7.4f;
+            float y = r.y + lh * 0.25f;
+            Txt(new Rect(r.x, y, r.width, lh), run.H.name.Split(' ')[1], 2.6f, GoldC, TextAnchor.MiddleCenter, fTitle, false);
             y += lh;
-            Txt(new Rect(r.x, y, r.width, lh), "HP " + run.MaxHp + "   ATK " + run.Atk, 2.7f, Ink, TextAnchor.MiddleCenter, fBold);
-            y += lh;
-            Txt(new Rect(r.x, y, r.width, lh), "DEF " + run.Def + "   SPD " + run.Spd, 2.7f, Ink, TextAnchor.MiddleCenter, fBold);
-            y += lh;
+            Txt(new Rect(r.x, y, r.width, lh), "HP " + run.MaxHp, 2.5f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += lh * 0.85f;
+            Txt(new Rect(r.x, y, r.width, lh), "ATK " + run.Atk + "  DEF " + run.Def, 2.4f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += lh * 0.85f;
+            Txt(new Rect(r.x, y, r.width, lh), "SPD " + run.Spd, 2.4f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += lh * 0.9f;
             var extra = new List<string>();
             if (run.Crit > 0) extra.Add("Crit " + run.Crit + "%");
             if (run.Dodge > 0) extra.Add("Dodge " + run.Dodge + "%");
@@ -791,11 +798,10 @@ namespace DungeonDraft
             if (run.HealBonus > 0) extra.Add("Heal +" + run.HealBonus + "%");
             if (run.PoisonRes > 0) extra.Add("Poison res " + run.PoisonRes + "%");
             if (run.TrapRes > 0) extra.Add("Trap res " + run.TrapRes + "%");
-            for (int i = 0; i < extra.Count && i < 6; i += 2)
+            for (int i = 0; i < extra.Count && i < 4; i++)
             {
-                string line = extra[i] + (i + 1 < extra.Count ? "   " + extra[i + 1] : "");
-                Txt(new Rect(r.x, y, r.width, lh), line, 2.2f, Pal.H("9FD8FF"), TextAnchor.MiddleCenter, fBody, false);
-                y += lh * 0.8f;
+                Txt(new Rect(r.x, y, r.width, lh * 0.8f), extra[i], 2f, Pal.H("9FD8FF"), TextAnchor.MiddleCenter, fBody, false);
+                y += lh * 0.72f;
             }
         }
 

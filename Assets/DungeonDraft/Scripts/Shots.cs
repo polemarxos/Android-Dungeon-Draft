@@ -463,7 +463,7 @@ namespace DungeonDraft
             if (run.hp < 0 || run.hp > run.MaxHp) Fail(where + ": hp " + run.hp + "/" + run.MaxHp);
             if (run.gold < 0) Fail(where + ": gold " + run.gold);
             if (run.bag.Count > run.PackSize) Fail(where + ": pack " + run.bag.Count);
-            if (run.eq.Count != 8) Fail(where + ": eq slots " + run.eq.Count);
+            if (run.eq.Count != 9) Fail(where + ": eq slots " + run.eq.Count);
             if (run.shards < 0) Fail(where + ": shards " + run.shards);
             if (run.revives < 0 || run.rerolls < 0) Fail(where + ": revives " + run.revives + ", rerolls " + run.rerolls);
             if (run.deck.Count < 8) Fail(where + ": deck " + run.deck.Count);

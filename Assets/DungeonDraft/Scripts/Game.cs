@@ -857,6 +857,7 @@ namespace DungeonDraft
             dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
             dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(-0.22f, 0.02f, -0.18f));
             dio.hero.Face(new Vector3(0.6f, 0, 0.5f));
+            dio.BuildPortrait(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
         }
 
         void Descend()
@@ -957,6 +958,7 @@ namespace DungeonDraft
             var pos = dio.hero.transform.localPosition;
             var rot = dio.hero.transform.localRotation;
             dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
+            dio.BuildPortrait(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
             dio.hero.Place(pos);
             dio.hero.transform.localRotation = rot;
             dio.hero.Face(rot * Vector3.forward);
