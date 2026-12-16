@@ -357,7 +357,7 @@ namespace DungeonDraft
             Panel(p);
             float x = p.x + 2.5f * U;
             // row 1: floor and hero
-            string floorTxt = run.mode == "endless" ? "ABYSS " + run.floor : run.mode == "daily" ? "DAILY " + run.ShownFloor + " / " + Daily.Floors : "FLOOR " + run.floor + " / " + run.MaxFloor;
+            string floorTxt = coop && cst != null && cst.Duel ? "ROUND " + cst.floor + " / " + CoopState.DuelFloors : run.mode == "endless" ? "ABYSS " + run.floor : run.mode == "daily" ? "DAILY " + run.ShownFloor + " / " + Daily.Floors : "FLOOR " + run.floor + " / " + run.MaxFloor;
             Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
             if (run.asc > 0) Txt(new Rect(x + (run.BossFloor ? 41f : 30f) * U, p.y + 1.2f * U, 14f * U, 5f * U), "A" + run.asc, 3f, Pal.H("C08AFF"), TextAnchor.MiddleLeft, fTitle);
@@ -626,7 +626,7 @@ namespace DungeonDraft
                 if (cl != null)
                 {
                     Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 5f * U), cl, 3f, MyTurn ? GoldC : Ink, TextAnchor.MiddleLeft, fBold, false);
-                    Txt(new Rect(det.x + 2.5f * U, det.y + 6f * U, det.width - 5f * U, 7.5f * U), cst.Duel ? "The ghost shows how " + cst.players[cst.walker].name + "'s hero will walk. Round " + cst.floor + " of " + CoopState.DuelFloors + "." : "The ghost shows how the party will walk (" + (cst.Leader != null ? cst.Leader.name : "?") + " leads this floor).", 2.5f, Dim, TextAnchor.UpperLeft, fBody, false);
+                    Txt(new Rect(det.x + 2.5f * U, det.y + 6f * U, det.width - 5f * U, 7.5f * U), cst.Duel ? "The ghost shows how " + (cst.walker == MyIdx ? "your" : cst.players[cst.walker].name + "'s") + " hero will walk. Round " + cst.floor + " of " + CoopState.DuelFloors + "." : "The ghost shows how the party will walk (" + (cst.Leader != null ? cst.Leader.name : "?") + " leads this floor).", 2.5f, Dim, TextAnchor.UpperLeft, fBody, false);
                 }
                 else Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
             }
