@@ -215,6 +215,7 @@ namespace DungeonDraft
         Vector2 zPress;
         float zTime;
         bool zoomUsed;
+        bool zoomPinned;                    // screenshot tour: keep a zoom open without a finger
 
         void ZoomUpdate()
         {
@@ -233,7 +234,7 @@ namespace DungeonDraft
                     else if (Time.unscaledTime - zTime > 0.42f) { zoomCard = zPressCard; zoomUsed = true; sfx.Play("card", 0.5f, 0.8f); }
                 }
             }
-            else { zoomCard = null; zPressCard = null; }
+            else if (!zoomPinned) { zoomCard = null; zPressCard = null; }
         }
 
         /// <summary>The held card, big, with everything about it.</summary>
@@ -271,19 +272,19 @@ namespace DungeonDraft
             RR(head, new Color(type.r * 0.6f, type.g * 0.6f, type.b * 0.6f, alpha), 1.6f * k);
             Fill(new Rect(head.x, head.yMax - head.height * 0.35f, head.width, head.height * 0.35f), new Color(type.r * 0.6f, type.g * 0.6f, type.b * 0.6f, alpha));
             float pad = 0.9f * U * k;
-            float costW = c.cost > 0 ? headH * 0.95f : 0f;
-            FitTxt(new Rect(head.x + pad, head.y + headH * 0.05f, head.width - pad * 2f - costW, headH * 0.92f), c.name.ToUpperInvariant(), 3.1f * k, new Color(1, 0.98f, 0.92f, alpha), fTitle);
-            if (c.cost > 0)
-            {
-                Rect dr = new Rect(head.xMax - costW - U * 0.25f * k, head.y + headH * 0.08f, costW, headH * 0.84f);
-                RR(dr, new Color(0.12f, 0.02f, 0.02f, 0.92f * alpha), 1.2f * k);
-                Ico(new Rect(dr.x + dr.width * 0.06f, dr.y + dr.height * 0.18f, dr.height * 0.6f, dr.height * 0.6f), "skull", new Color(1, 1, 1, alpha));
-                Txt(new Rect(dr.x + dr.width * 0.5f, dr.y, dr.width * 0.5f, dr.height), c.cost.ToString(), 2.5f * k, new Color(1f, 0.6f, 0.55f, alpha), TextAnchor.MiddleCenter, fBold, false);
-            }
-            // the room picture
+            FitTxt(new Rect(head.x + pad * 0.6f, head.y + headH * 0.05f, head.width - pad * 1.2f, headH * 0.92f), c.name.ToUpperInvariant(), 3.1f * k, new Color(1, 0.98f, 0.92f, alpha), fTitle);
+            // the room picture, with the danger cost in its top-right corner (combo tags sit at its bottom)
             Rect art = new Rect(r.x + pad, head.yMax + pad * 0.5f, r.width - pad * 2f, r.height - headH - r.height * 0.2f - pad);
             if (dio.cardArt.TryGetValue(c.id, out var tex) && tex != null)
                 GUI.DrawTexture(art, tex, ScaleMode.ScaleAndCrop, false, 0, new Color(1, 1, 1, alpha), 0, 1f * U * k);
+            if (c.cost > 0)
+            {
+                float ds = 4.6f * U * k;
+                Rect dr = new Rect(art.xMax - ds - U * 0.3f * k, art.y + U * 0.3f * k, ds, ds * 0.8f);
+                RR(dr, new Color(0.12f, 0.02f, 0.02f, 0.9f * alpha), 1.4f * k);
+                Ico(new Rect(dr.x + dr.width * 0.04f, dr.y + dr.height * 0.14f, dr.height * 0.72f, dr.height * 0.72f), "skull", new Color(1, 1, 1, alpha));
+                Txt(new Rect(dr.x + dr.width * 0.48f, dr.y, dr.width * 0.5f, dr.height), c.cost.ToString(), 2.7f * k, new Color(1f, 0.62f, 0.56f, alpha), TextAnchor.MiddleCenter, fBold, false);
+            }
             // footer: big numbers for monsters, the type for the rest
             Rect foot = new Rect(r.x + pad, art.yMax + U * 0.2f * k, r.width - pad * 2f, r.yMax - art.yMax - U * 0.5f * k);
             var light = new Color(type.r * 0.45f + 0.55f, type.g * 0.45f + 0.55f, type.b * 0.45f + 0.55f, alpha);
@@ -460,13 +461,13 @@ namespace DungeonDraft
                 Rect dm = new Rect(X0 + 14f * U, p.yMax + 1.6f * U, CW - 28f * U, 5.4f * U);
                 RR(dm, new Color(0.06f, 0.05f, 0.07f, 0.85f), 2.7f);
                 Ico(new Rect(dm.x + 1f * U, dm.y + 0.6f * U, 4.2f * U, 4.2f * U), "skull", Color.white);
-                Rect bar = new Rect(dm.x + 6f * U, dm.y + 1.6f * U, dm.width * 0.45f, 2.2f * U);
+                Rect bar = new Rect(dm.x + 6f * U, dm.y + 1.6f * U, dm.width * (danger > target ? 0.3f : 0.45f), 2.2f * U);
                 float maxD = Mathf.Max(target * 1.6f, danger + 1);
                 Bar(bar, danger / maxD, danger > target ? Pal.H("FF5A3A") : Pal.H("C08A3A"), Pal.H("2A2026"));
                 float tx = bar.x + bar.width * (target / maxD);
                 Fill(new Rect(tx - U * 0.2f, bar.y - U * 0.6f, U * 0.4f, bar.height + U * 1.2f), GoldC);
-                string dl = "Danger " + danger + " / " + target + (danger > target ? "  +" + (danger - target) * 4 + " gold, +" + (danger - target) + " souls" : "");
-                Txt(new Rect(bar.xMax + 1.5f * U, dm.y, dm.xMax - bar.xMax - 2f * U, dm.height), dl, 2.3f, danger > target ? Pal.H("FFB08A") : Dim, TextAnchor.MiddleLeft, fBold, false);
+                string dl = "Danger " + danger + " / " + target + (danger > target ? "   +" + (danger - target) * 4 + " gold  +" + (danger - target) + " souls" : "");
+                FitTxt(new Rect(bar.xMax + 1.5f * U, dm.y + dm.height * 0.1f, dm.xMax - bar.xMax - 2f * U, dm.height * 0.8f), dl, 2.3f, danger > target ? Pal.H("FFB08A") : Dim, fBold);
             }
         }
 
@@ -612,7 +613,7 @@ namespace DungeonDraft
                 var col = Diorama.ComboColor(now[0]);
                 RRLine(card, new Color(col.r, col.g, col.b, 0.55f + 0.45f * pulse), U * (0.45f + 0.35f * pulse) * k, 1.6f * k);
                 string s = "+" + Combo.Short(now[0]) + (now.Count > 1 ? " +" + (now.Count - 1) : "");
-                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.21f, Mathf.Min(card.width - 1.2f * U * k, 13f * U * k), 4.2f * U * k);
+                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.775f - 4.6f * U * k, Mathf.Min(card.width - 1.2f * U * k, 14f * U * k), 4.2f * U * k);
                 RR(b, new Color(col.r * 0.3f, col.g * 0.3f, col.b * 0.3f, 0.95f), 1.6f * k);
                 RRLine(b, col, Mathf.Max(1f, U * 0.22f), 1.6f * k);
                 FitTxt(new Rect(b.x + 0.5f * U, b.y, b.width - 1f * U, b.height), s, 2.5f * k, Color.white, fBold);
@@ -622,7 +623,7 @@ namespace DungeonDraft
                 var col = partnerOfHeld ? new Color(1f, 0.85f, 0.35f) : new Color(0.85f, 0.85f, 0.95f);
                 float a = partnerOfHeld ? 0.6f + 0.4f * pulse : 0.35f;
                 RRLine(card, new Color(col.r, col.g, col.b, a), U * (partnerOfHeld ? 0.7f : 0.3f) * k, 1.6f * k);
-                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.21f, Mathf.Min(card.width - 1.2f * U * k, 13f * U * k), 4.2f * U * k);
+                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.775f - 4.6f * U * k, Mathf.Min(card.width - 1.2f * U * k, 14f * U * k), 4.2f * U * k);
                 RR(b, new Color(0.08f, 0.07f, 0.1f, 0.92f), 1.6f * k);
                 RRLine(b, new Color(col.r, col.g, col.b, 0.8f), Mathf.Max(1f, U * 0.2f), 1.6f * k);
                 FitTxt(new Rect(b.x + 0.5f * U, b.y, b.width - 1f * U, b.height), partnerOfHeld ? "pairs with it" : "has a pair", 2.4f * k, col, fBold);
@@ -1439,7 +1440,7 @@ namespace DungeonDraft
                 y += 21f * U;
             }
             float avail = Screen.height - Bot - 14f * U - y;
-            float h = Mathf.Min(27f * U, avail / Db.Heroes.Count - 2f * U);
+            float h = Mathf.Min(29f * U, avail / Db.Heroes.Count - 1.6f * U);
             y += Mathf.Max(0f, (avail - (h + 2f * U) * Db.Heroes.Count) * 0.35f);
             foreach (var hd in Db.Heroes)
             {
@@ -1450,12 +1451,13 @@ namespace DungeonDraft
                 float ph = h - 1.2f * U, pw = ph * 0.82f;
                 Rect pr = new Rect(r.xMax - pw - 1f * U, r.y + 0.6f * U, pw, ph);
                 var shot = dio.HeroShot(hd, Db.Cos(meta.HeroLook(hd.id)));
-                if (shot != null) GUI.DrawTexture(pr, shot, ScaleMode.ScaleToFit, true, 0, ok ? Color.white : new Color(0.12f, 0.1f, 0.16f, 0.95f), 0, 0);
+                if (shot != null) GUI.DrawTexture(pr, shot, ScaleMode.ScaleToFit, true, 0, ok ? Color.white : new Color(0.3f, 0.26f, 0.38f, 0.9f), 0, 0);
                 float x = r.x + 3f * U, tw = r.width - pw - 6f * U;
-                Txt(new Rect(x, r.y + 1.3f * U, tw, 6f * U), hd.name.ToUpperInvariant(), 4.2f, ok ? GoldC : Dim, TextAnchor.MiddleLeft, fTitle);
-                Txt(new Rect(x, r.y + 6.8f * U, tw, 4f * U), hd.text, 2.5f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
-                if (hd.passive != null) Txt(new Rect(x, r.y + 10.8f * U, tw, 4f * U), hd.passive + ": " + hd.passiveText, 2.4f, ok ? Pal.H("C8A8FF") : Dim, TextAnchor.UpperLeft, fBold, false);
-                float sy = r.y + Mathf.Max(16f * U, Mathf.Min(18.5f * U, h - 6.5f * U));
+                Txt(new Rect(x, r.y + 1f * U, tw, 5.6f * U), hd.name.ToUpperInvariant(), 4.0f, ok ? GoldC : Dim, TextAnchor.MiddleLeft, fTitle);
+                // description and passive each get two lines; the stats row sits at the bottom
+                float sy = r.yMax - 6.2f * U;
+                Txt(new Rect(x, r.y + 6.4f * U, tw, 5.6f * U), hd.text, 2.2f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody);
+                if (hd.passive != null) Txt(new Rect(x, r.y + 6.4f * U + Mathf.Max(5.4f * U, (sy - r.y - 6.4f * U) * 0.48f), tw, 5.6f * U), hd.passive + ": " + hd.passiveText, 2.1f, ok ? Pal.H("C8A8FF") : Dim, TextAnchor.UpperLeft, fBold);
                 StatChip(new Rect(x, sy, 12f * U, 5f * U), "heart", hd.hp + 2 * meta.Level("vitality"));
                 StatChip(new Rect(x + 12.5f * U, sy, 10f * U, 5f * U), "atk", hd.atk);
                 StatChip(new Rect(x + 23f * U, sy, 10f * U, 5f * U), "def", hd.def);
