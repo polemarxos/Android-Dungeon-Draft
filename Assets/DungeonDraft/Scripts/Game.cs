@@ -121,6 +121,7 @@ namespace DungeonDraft
                 meta.Save();
                 if (run != null && scr != Scr.Walk) run.Save();
             }
+            else CoopResume();
         }
 
         // ---------------------------------------------------------------- screens
@@ -306,7 +307,8 @@ namespace DungeonDraft
             shownLevel = run.level;
             shownGold = run.gold;
             killsBefore = run.kills;
-            var sim = new Sim(run, board, meta);
+            if (run.mode == "daily") RecordDaily();
+            var sim = new Sim(run, board, run.mode == "daily" ? new Meta() : meta);
             sim.Run(route);
             evs = sim.events;
             res = sim.result;
@@ -383,6 +385,10 @@ namespace DungeonDraft
         {
             TickHitStop();
             ZoomUpdate();
+            // battery: 60 FPS while things move (the walk, fights, a finger on the screen), 30 when it's still
+            bool busy = scr == Scr.Walk || Input.GetMouseButton(0) || Input.touchCount > 0 || dio.Moving;
+            int fps = busy ? 60 : 30;
+            if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
             if (scr != Scr.Build) roomInfo = null;
             if (roomInfo != shownRoomInfo && !dragging)
             {

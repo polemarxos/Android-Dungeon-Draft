@@ -24,3 +24,13 @@ jobs:
           cd tools/cooptest
           dotnet run -c Release -- boardgamesagk.duckdns.org 1884 6 duel 2>&1 | grep -v "warning" | tee duel.log
           grep -q "COOP TEST OK" duel.log
+      - name: Player away for 30 s rejoins (real broker)
+        run: |
+          cd tools/cooptest
+          dotnet run -c Release -- boardgamesagk.duckdns.org 1884 5 away 2>&1 | grep -v "warning" | tee away.log
+          grep -q "COOP TEST OK" away.log
+      - name: Daily score replay check
+        run: |
+          cd tools/cooptest
+          dotnet run -c Release -- dailycheck 2>&1 | grep -v "warning" | tee daily.log
+          grep -q "DAILY CHECK OK" daily.log

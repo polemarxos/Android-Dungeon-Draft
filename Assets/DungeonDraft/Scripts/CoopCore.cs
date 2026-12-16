@@ -14,7 +14,7 @@ namespace DungeonDraft
     [Serializable] public class CoopPlayer
     {
         public string pid, name, hero = "rogue";
-        public bool done, gone;
+        public bool done, gone, away;              // away: not heard from for a while (app in the background)
         public int hp, max, level;
     }
 
@@ -90,7 +90,7 @@ namespace DungeonDraft
 
     [Serializable] public class CoopOpen { public string code, host, mode = "coop"; public int n, max = 4; public long t; }
 
-    [Serializable] public class DailyScore { public string pid, name, hero; public int day, floor, souls; public bool won; public long t; }
+    [Serializable] public class DailyScore { public string pid, name, hero, ver, proof; public int day, floor, souls; public bool won; public long t; }
 
     public static class CoopNet
     {
@@ -133,6 +133,15 @@ namespace DungeonDraft
         readonly Dictionary<string, float> seen = new Dictionary<string, float>();
         public CoopWalk lastWalk;
         public bool NoDrops;                             // loopback test: never drop silent players
+        public const float DropAfter = 120f;             // a player away this long leaves the game
+
+        /// <summary>The host's own app was in the background: don't count that time against the others.</summary>
+        public void Resume(float now)
+        {
+            var keys = new List<string>(seen.Keys);
+            foreach (var k in keys) seen[k] = now;
+            Broadcast(now);
+        }
         float lastBroadcast;
 
         public CoopHost(string code, CoopPlayer me, int seed, Meta meta)
@@ -159,7 +168,9 @@ namespace DungeonDraft
             {
                 if (p.gone || p.pid == st.host || NoDrops) continue;
                 if (!seen.TryGetValue(p.pid, out float t)) { seen[p.pid] = now; continue; }
-                if (now - t > 60f) { changed |= Drop(p, now); }
+                bool away = now - t > 12f;
+                if (away != p.away) { p.away = away; changed = true; if (away) st.note = p.name + " is away…"; }
+                if (now - t > DropAfter) { changed |= Drop(p, now); }
             }
             if (changed || now - lastBroadcast > 8f) Broadcast(now);
         }
@@ -200,8 +211,17 @@ namespace DungeonDraft
         public void Handle(CoopUp u, float now)
         {
             if (u == null || string.IsNullOrEmpty(u.pid)) return;
+            bool wasAway = seen.TryGetValue(u.pid, out float lastSeen) && now - lastSeen > 12f;
             seen[u.pid] = now;
             int me = st.Index(u.pid);
+            if (me >= 0 && (wasAway || st.players[me].away))
+            {
+                // back from the background: they may have missed the walk, so send it again (same walkId, phones ignore repeats)
+                st.players[me].away = false;
+                st.note = st.players[me].name + " is back";
+                if (lastWalk != null && lastWalk.walkId == st.walkId && (st.phase == 3 || st.phase == 4)) send?.Invoke(new CoopMsg { t = "walk", walk = lastWalk });
+                Broadcast(now);
+            }
             switch (u.t)
             {
                 case "hb": return;

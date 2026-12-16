@@ -16,10 +16,12 @@ static class Program
 
     static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "dailycheck") { DailyCheck(); return; }
         if (args.Length > 0) Host = args[0];
         if (args.Length > 1) Port = int.Parse(args[1]);
         int floors = args.Length > 2 ? int.Parse(args[2]) : 6;
         bool duel = args.Length > 3 && args[3] == "duel";
+        bool away = args.Length > 3 && args[3] == "away";
         var code = CoopNet.NewCode(new System.Random()) ;
         Console.WriteLine("room " + code + " on " + Host + ":" + Port);
 
@@ -53,7 +55,14 @@ static class Program
             }
             host.Tick(now);
             while (lobby.Poll(out var lt, out var lp)) if (lp.Length > 0 && lp.Contains(code)) sawOpen = true;
-            foreach (var b in bots) b.Step(now);
+            foreach (var b in bots)
+            {
+                // "away": the third player's app goes to the background on floor 2 for 30 s, then comes back
+                if (away && b.pid == "P2" && b.awayUntil == 0f && host.st.floor == 2 && host.st.phase == 1) { b.awayUntil = now + 30f; b.net.Close(); log.Add("Nikos goes away"); }
+                if (b.awayUntil > 0f && now < b.awayUntil) continue;
+                if (b.awayUntil > 0f && !b.back) { b.back = true; b.net.Connect(); b.Send(new CoopUp { t = "hb" }); log.Add("Nikos is back"); }
+                b.Step(now);
+            }
             if (!started && host.st.players.Count == bots.Count && host.st.phase == 0) { bots[0].Send(new CoopUp { t = "start" }); started = true; log.Add("start"); }
             if (host.st.rev != lastRev) { lastRev = host.st.rev; lastProgress = now; }
             if (now - lastProgress > 20f) { Err($"STALL phase {host.st.phase} floor {host.st.floor} turn {host.st.turn} done {string.Join(",", host.st.players.Select(x => x.done))}"); break; }
@@ -61,6 +70,8 @@ static class Program
             Thread.Sleep(15);
         }
         if (!sawOpen) Err("lobby never saw the open room");
+        if (away && host.st.players.Any(p => p.gone)) Err("the player who went away was dropped");
+        if (away && host.st.floor < 4 && host.st.phase != 4) Err("the game didn't go on after the player came back");
         foreach (var b in bots) { if (b.walks == 0) Err(b.name + " saw no walk"); if (b.errors.Count > 0) { errors += b.errors.Count; foreach (var e in b.errors) Console.WriteLine(b.name + ": " + e); } }
         int expectedWalks = bots.Min(b => b.walks);
         Console.WriteLine($"floors reached {host.st.floor}, phase {host.st.phase}, walks {string.Join("/", bots.Select(b => b.walks))}, events {host.lastWalk?.evs.Count}, party HP {string.Join(" ", host.st.players.Select(p => p.hp + "/" + p.max))}");
@@ -84,6 +95,54 @@ static class Program
 
     static void Err(string s) { errors++; Console.WriteLine("ERROR " + s); }
 
+    /// <summary>Plays Dailies with a simple bot, records them like the game does, and checks the replay: honest scores pass, edited ones fail.</summary>
+    static void DailyCheck()
+    {
+        int pass = 0, fail = 0, caught = 0, tampered = 0;
+        var rng = new System.Random(5);
+        var start = new DateTime(2026, 12, 1);
+        for (int d = 0; d < 12; d++)
+        {
+            int day = int.Parse(start.AddDays(d).ToString("yyyyMMdd"));
+            var meta = new Meta(); while (meta.sanctum.Count < Db.Sanctum.Count) meta.sanctum.Add(0);
+            var run = RunState.New(Daily.HeroFor(day), meta, day, "daily");
+            var proof = new DailyProof();
+            bool won = false;
+            while (true)
+            {
+                run.DrawHand(meta);
+                var b = new Board { boss = run.BossId };
+                var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
+                foreach (var c in run.hand.ToList()) foreach (var p in spots) if (b.CanPlace(p)) { b.Place(p, c); run.hand.Remove(c); break; }
+                if (!b.ReachesExit()) { foreach (var p in new[] { new Vector2Int(1, 2) }) if (b.CanPlace(p)) b.Place(p, run.deck[0]); }
+                run.hand.Clear(); run.placed.Clear();
+                proof.boards.Add(Daily.BoardCode(b)); proof.runs.Add(JsonUtility.ToJson(run));
+                var sim = new Sim(run, b, new Meta());
+                sim.Run(b.PlanRoute(run, run.Rng(9)));
+                if (sim.result.died) break;
+                if (sim.result.victory) { won = true; break; }
+                run.MakeRewards(meta);
+                if (run.offer.Count > 0) run.deck.Add(run.offer[0]);
+                while (run.pendingPerks > 0) { run.MakePerkOffer(); run.ApplyPerk(run.perkOffer[0]); run.pendingPerks--; }
+                run.floor = Daily.Next(run);
+            }
+            var score = new DailyScore { pid = "p", name = "bot", hero = run.hero, day = day, floor = run.ShownFloor, souls = run.souls, won = won };
+            // the proof travels as JSON, like over the network
+            var back = JsonUtility.FromJson<DailyProof>(JsonUtility.ToJson(proof));
+            if (Daily.Verify(score, back, out string why)) pass++; else { fail++; Console.WriteLine($"  honest {day} rejected: {why}"); }
+            // cheats: more souls, a better floor, and a stronger hero in the record
+            var s2 = new DailyScore { pid = "p", name = "bot", hero = run.hero, day = day, floor = score.floor, souls = score.souls + 50, won = won };
+            tampered++; if (!Daily.Verify(s2, back, out _)) caught++;
+            if (!won) { var s3 = new DailyScore { pid = "p", name = "bot", hero = run.hero, day = day, floor = 5, souls = score.souls, won = true }; tampered++; if (!Daily.Verify(s3, back, out _)) caught++; }
+            var r0 = JsonUtility.FromJson<RunState>(back.runs[back.runs.Count - 1]); r0.baseAtk += 40;
+            var p2 = JsonUtility.FromJson<DailyProof>(JsonUtility.ToJson(back)); p2.runs[p2.runs.Count - 1] = JsonUtility.ToJson(r0);
+            tampered++; if (!Daily.Verify(score, p2, out _)) caught++;
+        }
+        Console.WriteLine($"daily check: honest {pass} passed / {fail} rejected; cheats caught {caught} of {tampered}");
+        Console.WriteLine(fail == 0 && caught == tampered ? "DAILY CHECK OK" : "DAILY CHECK FAILED");
+        Environment.Exit(fail == 0 && caught == tampered ? 0 : 1);
+    }
+
     class Bot
     {
         public readonly string pid, name, hero, code;
@@ -94,6 +153,7 @@ static class Program
         int myFloor, lastWalk, sentRunFloor, sentCampFloor;
         float lastHb, lastAct;
         public int walks;
+        public float awayUntil; public bool back;
         public string lastBoardSig = "";
         public readonly List<string> errors = new List<string>();
         readonly System.Random rng;

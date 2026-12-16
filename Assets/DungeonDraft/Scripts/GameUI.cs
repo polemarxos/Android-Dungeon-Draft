@@ -1522,7 +1522,7 @@ namespace DungeonDraft
             // today's best, from everyone (online)
             WatchDaily(day);
             var top = DailyTop();
-            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "TODAY'S BEST" + (net == null || !net.Connected ? "   ·   offline" : ""), 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "TODAY'S BEST   ·   every score replayed and checked" + (net == null || !net.Connected ? "   ·   offline" : ""), 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             ly += 6f * U;
             if (top.Count == 0) { Txt(new Rect(X0 + 6f * U, ly, CW - 12f * U, 4.5f * U), "No scores yet today. Be the first.", 2.6f, Dim, TextAnchor.MiddleLeft, fBody, false); ly += 5f * U; }
             for (int i = 0; i < top.Count && i < 6; i++)

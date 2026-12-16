@@ -249,7 +249,7 @@ namespace DungeonDraft
 
         public static RunState New(HeroDef h, Meta meta, int seed = 0, string mode = "normal")
         {
-            if (mode == "daily") { meta = new Meta(); seed = Feats.Today; }   // same seed for everyone, no Sanctum bonuses
+            if (mode == "daily") { meta = new Meta(); if (seed == 0) seed = Feats.Today; }   // the day's seed for everyone, no Sanctum bonuses
             while (meta.sanctum.Count < Db.Sanctum.Count) meta.sanctum.Add(0);
             int asc = mode == "daily" ? 0 : Mathf.Clamp(meta.asc, 0, meta.MaxAscension);
             var r = new RunState

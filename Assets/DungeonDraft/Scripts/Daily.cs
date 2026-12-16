@@ -8,6 +8,8 @@ namespace DungeonDraft
     /// The 5 floors are deep points of one act (chosen by the day): act floors 3, 4, 5 (mini boss), 8 and 10 (big boss),
     /// with tougher monsters, a level-5 start with 3 rare items and two daily modifiers.
     /// </summary>
+    [System.Serializable] public class DailyProof { public List<string> boards = new List<string>(); public List<string> runs = new List<string>(); }
+
     public static class Daily
     {
         public const int Floors = 5;
@@ -90,6 +92,86 @@ namespace DungeonDraft
                 if (r.CanEquip(it, slot)) r.Equip(r.bag.Count - 1, slot);
             }
             r.hp = r.MaxHp;
+        }
+
+        // ---------------------------------------------------------------- score check
+        /// <summary>A placed board as text: "x,y,card;x,y,card;…" in placing order.</summary>
+        public static string BoardCode(Board b)
+        {
+            var parts = new List<string>();
+            foreach (var p in b.order) parts.Add(p.x + "," + p.y + "," + b.At(p));
+            return string.Join(";", parts);
+        }
+
+        static Board BoardFrom(string code, string boss, out bool ok)
+        {
+            ok = true;
+            var b = new Board { boss = boss };
+            if (string.IsNullOrEmpty(code)) { ok = false; return b; }
+            foreach (var part in code.Split(';'))
+            {
+                var f = part.Split(',');
+                if (f.Length != 3 || !int.TryParse(f[0], out int x) || !int.TryParse(f[1], out int y) || !Db.Cards.ContainsKey(f[2])) { ok = false; return b; }
+                var c = new Vector2Int(x, y);
+                if (!b.CanPlace(c)) { ok = false; return b; }
+                b.Place(c, f[2]);
+            }
+            return b;
+        }
+
+        static RunState Copy(RunState r) { var c = JsonUtility.FromJson<RunState>(JsonUtility.ToJson(r)); c.Fix(); return c; }
+
+        /// <summary>
+        /// Replays a submitted Daily: the start must be the day's exact setup, every floor is simulated again
+        /// from the hero as they were before it, and nothing may change between floors that the game couldn't give.
+        /// </summary>
+        public static bool Verify(DailyScore s, DailyProof p, out string why)
+        {
+            why = null;
+            if (s == null || p == null || p.runs == null || p.boards == null) { why = "no record"; return false; }
+            int walked = s.won ? Floors : s.floor;
+            if (walked < 1 || walked > Floors || p.runs.Count != walked || p.boards.Count != walked) { why = "floors don't add up"; return false; }
+            var hero = HeroFor(s.day);
+            if (s.hero != hero.id) { why = "wrong hero"; return false; }
+            var fresh = RunState.New(hero, new Meta(), s.day, "daily");
+            RunState post = null;
+            for (int i = 0; i < walked; i++)
+            {
+                RunState r;
+                try { r = JsonUtility.FromJson<RunState>(p.runs[i]); r.Fix(); } catch { why = "bad record"; return false; }
+                if (r.mode != "daily" || r.daily != s.day || r.hero != hero.id || r.floor != Depth(s.day, i + 1)) { why = "floor " + (i + 1) + " doesn't match the day"; return false; }
+                if (i == 0)
+                {
+                    if (r.level != fresh.level || r.baseMaxHp != fresh.baseMaxHp || r.baseAtk != fresh.baseAtk || r.baseDef != fresh.baseDef || r.baseSpd != fresh.baseSpd) { why = "start differs"; return false; }
+                    for (int k = 0; k < fresh.eq.Count && k < r.eq.Count; k++) if (fresh.eq[k].b != r.eq[k].b || fresh.eq[k].r != r.eq[k].r || fresh.eq[k].lv != r.eq[k].lv) { why = "start gear differs"; return false; }
+                }
+                else
+                {
+                    // between floors only perks, camp buys and gear swaps happen
+                    if (r.level != post.level) { why = "level jump"; return false; }
+                    if (r.baseAtk > post.baseAtk + 2 * Mathf.Max(0, post.pendingPerks) || r.baseMaxHp > post.baseMaxHp + 8 * Mathf.Max(0, post.pendingPerks) || r.baseDef > post.baseDef + Mathf.Max(0, post.pendingPerks)) { why = "stats jump"; return false; }
+                    int ds = r.souls - post.souls;        // new combos found give +10 each
+                    if (r.gold > post.gold || ds < 0 || ds % 10 != 0 || ds > 70) { why = "gold or souls changed"; return false; }
+                }
+                int maxLv = r.floor + Extra + 6;
+                foreach (var it in r.eq) if (!it.Empty && (it.lv > maxLv || it.up > 5)) { why = "gear too strong"; return false; }
+                foreach (var it in r.bag) if (!it.Empty && (it.lv > maxLv || it.up > 5)) { why = "gear too strong"; return false; }
+                var board = BoardFrom(p.boards[i], r.BossId, out bool ok);
+                if (!ok || !board.ReachesExit() || board.Count > 9) { why = "bad floor " + (i + 1); return false; }
+                // the cards must come from the deck
+                var deck = new List<string>(r.deck);
+                foreach (var c in board.order) if (!deck.Remove(board.At(c))) { why = "card not in deck"; return false; }
+                var run = Copy(r);
+                var sim = new Sim(run, board, new Meta());
+                sim.Run(board.PlanRoute(run, run.Rng(9)));
+                bool last = i == walked - 1;
+                if (!last && (sim.result.died || sim.result.victory)) { why = "floor " + (i + 1) + " plays out differently"; return false; }
+                if (last && s.won && !sim.result.victory) { why = "no win on replay"; return false; }
+                if (last && !s.won && !sim.result.died) { why = "no death on replay"; return false; }
+                post = run;
+            }
+            if (post.souls != s.souls) { why = "souls differ"; return false; }
+            return true;
         }
 
         /// <summary>The next depth after the current daily floor; past the last it returns a depth beyond MaxFloor.</summary>

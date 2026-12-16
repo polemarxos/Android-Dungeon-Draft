@@ -111,7 +111,7 @@ namespace DungeonDraft
             float now = Time.unscaledTime;
             if (coopHosting && coopHost != null) coopHost.Tick(now);
             if (coop && cst != null && now - coopLastHb > 5f) { coopLastHb = now; SendUp(new CoopUp { t = "hb" }); }
-            if (coop && !coopHosting && cst != null && coopLastDown > 0f && now - coopLastDown > 45f)
+            if (coop && !coopHosting && cst != null && coopLastDown > 0f && now - coopLastDown > 150f)
             {
                 Toast("The host left the game");
                 LeaveCoop(false);
@@ -225,6 +225,18 @@ namespace DungeonDraft
                 SendUp(new CoopUp { t = "join", name = MyName, hero = CoopHero.id });
                 netStatus = "Joining " + code + "…";
             });
+        }
+
+        /// <summary>The app came back from the background: reconnect at once and say we're here.</summary>
+        void CoopResume()
+        {
+            if (!coop || coopLoop) return;
+            coopLastDown = Time.unscaledTime;
+            if (coopHosting && coopHost != null) coopHost.Resume(Time.unscaledTime);
+            if (net != null) net.Close();
+            netRetry = 0f;
+            netStatus = "Reconnecting…";
+            EnsureNet(() => { netStatus = null; SendUp(new CoopUp { t = "hb" }); if (coopHosting && coopHost != null) coopHost.Resume(Time.unscaledTime); });
         }
 
         void ResetCoop()
@@ -640,16 +652,58 @@ namespace DungeonDraft
             EnsureNet(() => net.Subscribe(CoopNet.Root + "daily/" + day + "/+"));
         }
 
+        /// <summary>Daily: the hero and the board before each walk, kept so others can replay the score.</summary>
+        void RecordDaily()
+        {
+            string key = "dd_daily_proof_" + run.daily;
+            DailyProof p = null;
+            try { p = JsonUtility.FromJson<DailyProof>(PlayerPrefs.GetString(key, "")); } catch { }
+            if (p == null) p = new DailyProof();
+            int i = run.ShownFloor - 1;
+            while (p.runs.Count > i) { p.runs.RemoveAt(p.runs.Count - 1); p.boards.RemoveAt(p.boards.Count - 1); }
+            p.boards.Add(Daily.BoardCode(board));
+            p.runs.Add(JsonUtility.ToJson(run));
+            PlayerPrefs.SetString(key, JsonUtility.ToJson(p));
+            PlayerPrefs.Save();
+        }
+
         void PostDaily(RunState r, bool won)
         {
-            var s = new DailyScore { pid = MyPid, name = MyName, hero = r.hero, day = r.daily, floor = r.ShownFloor, souls = r.souls, won = won, t = CoopNet.Now };
+            var s = new DailyScore { pid = MyPid, name = MyName, hero = r.hero, day = r.daily, floor = r.ShownFloor, souls = r.souls, won = won, t = CoopNet.Now, ver = Application.version };
+            s.proof = PlayerPrefs.GetString("dd_daily_proof_" + r.daily, "");
             dailyBoard[s.pid] = s;
             EnsureNet(() => net.Publish(CoopNet.DailyTopic(s.day, s.pid), JsonUtility.ToJson(s), true));
         }
 
+        // replayed scores: key pid|t -> true (checked), false (failed)
+        readonly Dictionary<string, bool> dailyChecked = new Dictionary<string, bool>();
+
+        /// <summary>Checks one waiting score per frame (each takes up to five floor replays).</summary>
+        void CheckOneDaily()
+        {
+            foreach (var d in dailyBoard.Values)
+            {
+                string k = d.pid + "|" + d.t;
+                if (dailyChecked.ContainsKey(k)) continue;
+                bool ok = false;
+                if (d.ver == Application.version)
+                {
+                    DailyProof p = null;
+                    try { p = JsonUtility.FromJson<DailyProof>(d.proof ?? ""); } catch { }
+                    try { ok = Daily.Verify(d, p, out string why); if (!ok) Debug.Log("[DungeonDraft] daily score of " + d.name + " rejected: " + why); }
+                    catch (System.Exception e) { Debug.LogWarning("[DungeonDraft] daily check failed: " + e.Message); ok = false; }
+                }
+                dailyChecked[k] = ok;
+                return;
+            }
+        }
+
         List<DailyScore> DailyTop()
         {
-            var l = new List<DailyScore>(dailyBoard.Values);
+            CheckOneDaily();
+            var l = new List<DailyScore>();
+            // only scores that replay correctly (on this game version) count
+            foreach (var d in dailyBoard.Values) if (dailyChecked.TryGetValue(d.pid + "|" + d.t, out bool ok) && ok) l.Add(d);
             l.Sort((a, b) => a.won != b.won ? (a.won ? -1 : 1) : a.floor != b.floor ? b.floor.CompareTo(a.floor) : b.souls.CompareTo(a.souls));
             return l;
         }
@@ -783,7 +837,7 @@ namespace DungeonDraft
                 if (turn) RRLine(r, new Color(1f, 0.82f, 0.35f, 0.6f + 0.4f * Mathf.Sin(Time.time * 5f)), U * 0.45f, 1.5f);
                 if (Speaking(p.pid)) RRLine(r, new Color(0.35f, 1f, 0.55f, 0.95f), U * 0.55f, 1.5f);
                 var h = Db.Heroes.Find(x => x.id == p.hero) ?? Db.Heroes[0];
-                string label = (p.pid == MyPid ? "You" : p.name) + (p.gone ? " (left)" : cst.Duel ? (i == cst.builder ? " · builds" : " · walks") : cst.phase == 1 && p.done ? " ✓" : "");
+                string label = (p.pid == MyPid ? "You" : p.name) + (p.gone ? " (left)" : p.away ? " (away)" : cst.Duel ? (i == cst.builder ? " · builds" : " · walks") : cst.phase == 1 && p.done ? " ✓" : "");
                 FitTxt(new Rect(r.x + 1f * U, r.y + 0.3f * U, r.width - 2f * U, 3.8f * U), label, 2.3f, p.pid == MyPid ? GoldC : Ink, fBold);
                 float hp = i < partyHp.Count && scr == Scr.Walk ? partyHp[i] : p.hp, mx = i < partyMax.Count && scr == Scr.Walk ? partyMax[i] : p.max;
                 if (p.pid == MyPid && run != null) { hp = scr == Scr.Walk ? shownHp : run.hp; mx = run.MaxHp; }

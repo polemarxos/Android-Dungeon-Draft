@@ -516,7 +516,24 @@ namespace DungeonDraft
         Light heroLight;
         MeshRenderer slotsR, routeR, combosR, pulseR;
         MeshFilter slotsF, routeF, combosF, pulseF;
-        public readonly Dictionary<string, RenderTexture> cardArt = new Dictionary<string, RenderTexture>();
+        public readonly Dictionary<string, Texture2D> cardArt = new Dictionary<string, Texture2D>();
+        RenderTexture artRT;
+
+        /// <summary>Renders the art camera once and keeps the picture as a plain texture (no live render target per card).</summary>
+        Texture2D BakeArt(Camera ac, string id)
+        {
+            if (artRT == null) { artRT = new RenderTexture(320, 320, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card art" }; artRT.Create(); }
+            ac.targetTexture = artRT;
+            ac.Render();
+            ac.targetTexture = null;
+            var prev = RenderTexture.active;
+            RenderTexture.active = artRT;
+            var t = new Texture2D(artRT.width, artRT.height, TextureFormat.RGB24, false) { name = "card " + id, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            t.ReadPixels(new Rect(0, 0, artRT.width, artRT.height), 0, 0, false);
+            t.Apply(false, true);          // upload and drop the CPU copy
+            RenderTexture.active = prev;
+            return t;
+        }
         readonly Dictionary<string, Mesh> monsterMeshes = new Dictionary<string, Mesh>();
         float fitW, fitH, fitTop, fitBottom;
         public float shake;
@@ -800,6 +817,8 @@ namespace DungeonDraft
             camMode = CamMode.Intro;
         }
         public CamMode camMode = CamMode.Board;
+        /// <summary>The camera is still gliding (keep the frame rate up until it settles).</summary>
+        public bool Moving => (followBlend > 0.001f && followBlend < 0.999f) || camVel.sqrMagnitude > 0.0004f;
         public bool cinematic = true;      // menu setting: follow cam during the walk, or keep the board view
         Quaternion camBaseRot = Quaternion.Euler(56f, 0, 0);
         Vector3 camPos, camVel;
@@ -1645,12 +1664,7 @@ namespace DungeonDraft
                         }
                     }
                     Kit.SetLayer(holder, layer);
-                    var rtk = new RenderTexture(320, 320, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
-                    rtk.Create();
-                    ac.targetTexture = rtk;
-                    ac.Render();
-                    ac.targetTexture = null;
-                    cardArt[id] = rtk;
+                    cardArt[id] = BakeArt(ac, id);
                     foreach (var f in holder.GetComponentsInChildren<MeshFilter>())
                         if (f.sharedMesh != null && (f.sharedMesh.name == "room" || f.sharedMesh.name == "m" || f.sharedMesh.name == id)) DestroyImmediate(f.sharedMesh);
                     DestroyImmediate(holder);
@@ -1673,16 +1687,12 @@ namespace DungeonDraft
                 go.transform.position = origin;
                 go.AddComponent<MeshFilter>().sharedMesh = mb.ToMesh(id);
                 go.AddComponent<MeshRenderer>().sharedMaterial = lit;
-                var rt = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
-                rt.Create();
-                ac.targetTexture = rt;
-                ac.Render();
-                ac.targetTexture = null;
-                cardArt[id] = rt;
+                cardArt[id] = BakeArt(ac, id);
                 var used = go.GetComponent<MeshFilter>().sharedMesh;
                 DestroyImmediate(go);
                 DestroyImmediate(used);
             }
+            if (artRT != null) { artRT.Release(); Destroy(artRT); artRT = null; }
             RenderSettings.fog = fog;
             RenderSettings.ambientSkyColor = amb.Item1; RenderSettings.ambientEquatorColor = amb.Item2; RenderSettings.ambientGroundColor = amb.Item3;
             Destroy(rig);
@@ -1693,13 +1703,13 @@ namespace DungeonDraft
         /// <summary>Re-renders card art if the GPU lost the textures (app paused on some phones).</summary>
         public bool ArtLost()
         {
-            foreach (var kv in cardArt) return kv.Value == null || !kv.Value.IsCreated();
+            foreach (var kv in cardArt) return kv.Value == null;
             return false;
         }
 
         public void RebuildArt()
         {
-            foreach (var kv in cardArt) if (kv.Value != null) kv.Value.Release();
+            foreach (var kv in cardArt) if (kv.Value != null) Destroy(kv.Value);
             cardArt.Clear();
             RenderCardArt();
         }
