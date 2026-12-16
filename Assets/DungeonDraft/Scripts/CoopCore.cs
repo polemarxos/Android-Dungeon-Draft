@@ -147,7 +147,7 @@ namespace DungeonDraft
             {
                 if (p.gone || p.pid == st.host) continue;
                 if (!seen.TryGetValue(p.pid, out float t)) { seen[p.pid] = now; continue; }
-                if (now - t > 30f) { changed |= Drop(p, now); }
+                if (now - t > 60f) { changed |= Drop(p, now); }
             }
             if (changed || now - lastBroadcast > 8f) Broadcast(now);
         }

@@ -111,7 +111,7 @@ namespace DungeonDraft
             float now = Time.unscaledTime;
             if (coopHosting && coopHost != null) coopHost.Tick(now);
             if (coop && cst != null && now - coopLastHb > 5f) { coopLastHb = now; SendUp(new CoopUp { t = "hb" }); }
-            if (coop && !coopHosting && cst != null && coopLastDown > 0f && now - coopLastDown > 35f)
+            if (coop && !coopHosting && cst != null && coopLastDown > 0f && now - coopLastDown > 45f)
             {
                 Toast("The host left the game");
                 LeaveCoop(false);

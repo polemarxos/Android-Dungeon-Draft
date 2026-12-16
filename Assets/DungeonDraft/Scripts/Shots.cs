@@ -477,9 +477,11 @@ namespace DungeonDraft
             var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
             int floorsDone = 0, shotsMid = 0;
             float guard = 0f;
+            float fakeHb = 0f;
             while (floorsDone < 2 && guard < 240f && coop)
             {
                 guard += Time.unscaledDeltaTime;
+                if (Time.unscaledTime - fakeHb > 4f) { fakeHb = Time.unscaledTime; foreach (var f in fakes) loopUp.Enqueue(new CoopUp { t = "hb", pid = f.pid }); }
                 if (cst != null && cst.phase == 1 && scr == Scr.Build)
                 {
                     var t = cst.players[cst.turn];
@@ -520,6 +522,8 @@ namespace DungeonDraft
                 if (scr == Scr.Walk)
                 {
                     yield return WaitWalk(120f, "coop_walk" + floorsDone + "_", 2.5f);
+                    foreach (var f in fakes) loopUp.Enqueue(new CoopUp { t = "hb", pid = f.pid });
+                    if (cst != null && cst.players.Exists(p => p.gone)) Fail("coop: a player was dropped during the walk");
                     if (scr == Scr.Reward) { yield return Shot("coop_reward", 0.5f); if (run.offer.Count > 0) RewardPicked(run.offer[0]); while (scr == Scr.Reward && run.pendingPerks > 0 && run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]); }
                     if (scr == Scr.Reward) EnterCamp(true);
                     if (scr == Scr.Camp)

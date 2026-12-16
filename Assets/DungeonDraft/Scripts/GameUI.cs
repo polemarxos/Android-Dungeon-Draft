@@ -412,6 +412,7 @@ namespace DungeonDraft
             {
                 // why the hero leaves the way out ("Rogue: smells gold"), and the rooms he will walk past
                 string who = run.H.name.Split(' ')[1];
+                if (coop && cst != null && cst.Leader != null) { var lh = Db.Heroes.Find(x => x.id == cst.Leader.hero); if (lh != null) who = lh.name.Split(' ')[1]; }
                 foreach (var d in board.Detours)
                 {
                     if (d.why == null) continue;
