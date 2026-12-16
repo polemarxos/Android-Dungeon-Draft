@@ -364,6 +364,12 @@ namespace DungeonDraft
             Place("goblin_den", 1, 1);
             sel = -1;
             yield return Shot("hand_combos", 0.6f);
+            // route preview: a loved side room gets a reason tag, an unloved one says "skips", the ghost walks it
+            run.hand.AddRange(new[] { "coin_cache", "rat_nest", "campfire" });
+            Place("campfire", 1, 2); Place("coin_cache", 1, 3); Place("rat_nest", 0, 2);
+            if (board.Skipped.Count == 0) Fail("route: the Rogue should skip the side Slime Nest");
+            yield return Shot("route_ghost_a", 1.0f);
+            yield return Shot("route_ghost_b", 1.2f);
             sel = run.hand.IndexOf("library");
             RefreshHints();
             yield return Shot("hand_combo_held", 0.6f);

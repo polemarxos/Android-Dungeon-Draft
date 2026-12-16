@@ -309,7 +309,7 @@ namespace DungeonDraft
             ClassSet("nightstalker", "Nightstalker", Weight.Light, "2A2A40", "+10% crit", "+15% dodge", "hood", "vest", "gloves", "boots");
             ClassSet("bloodfury", "Bloodfury", Weight.Light, "8A2A2A", "+10% lifesteal", "Bloodrage is always on", "cap", "tunic", "wraps", "boots");
             ClassSet("templar", "Templar", Weight.Heavy, "F0E8D0", "+3 DEF", "The shield blocks the first two hits", "helm", "plate", "gauntlets", "greaves");
-            ClassSet("saint", "Saint's Vestments", Weight.Robe, "F8F0D8", "+20% healing", "Blessing heals 30%", "circlet", "robe", "wraps", "boots");
+            ClassSet("saint", "Saint's Vestments", Weight.Robe, "F8F0D8", "+20% healing", "Blessing heals 25%", "circlet", "robe", "wraps", "boots");
             ClassSet("archmage", "Archmage's Regalia", Weight.Robe, "4A3AC8", "Mana Shield +50%", "Every 3rd round, an arcane blast hits every foe", "hat", "robe", "wraps", "boots");
         }
 

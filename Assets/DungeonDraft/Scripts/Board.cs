@@ -353,8 +353,31 @@ namespace DungeonDraft
         /// through explored rooms if it has to. When nothing appeals, it heads for the exit by the shortest way.
         /// Darkness (without a Lantern) makes those choices random.
         /// </summary>
+        /// <summary>A hero only leaves the way to the exit for rooms rated at least this by his personality.</summary>
+        public const float Love = 2.5f;
+        /// <summary>From the last PlanRoute: the room each side trip is for and why; placed rooms the hero won't enter.</summary>
+        public readonly List<(Vector2Int cell, string why)> Detours = new List<(Vector2Int, string)>();
+        public readonly List<Vector2Int> Skipped = new List<Vector2Int>();
+
+        /// <summary>Why a hero wants a room, in a few words ("smells gold").</summary>
+        public static string Reason(CardDef c, Personality pers)
+        {
+            if (c == null) return null;
+            var t = c.type;
+            switch (pers)
+            {
+                case Personality.Greedy: return t == CardType.Event ? "wants to see it" : t == CardType.Monster ? "smells loot" : "smells gold";
+                case Personality.Cautious: return c.id == "campfire" || c.id == "fountain" ? "wants to rest" : c.id == "shrine" ? "wants to pray" : "feels safe there";
+                case Personality.Righteous: return t == CardType.Monster ? (c.mon != null && c.mon.undead ? "hunts the undead" : "hunts evil") : "duty calls";
+                case Personality.Curious: return c.id == "library" ? "loves books" : "wants to explore";
+                case Personality.Reckless: return t == CardType.Monster ? "wants a fight" : "goes for it";
+            }
+            return null;
+        }
+
         public List<Vector2Int> PlanRoute(RunState run, System.Random rng)
         {
+            Detours.Clear(); Skipped.Clear();
             var route = new List<Vector2Int> { GameInfo.Entrance };
             var visited = new HashSet<Vector2Int> { GameInfo.Entrance };
             var cur = GameInfo.Entrance;
@@ -369,21 +392,31 @@ namespace DungeonDraft
                 // frontier: unexplored rooms touching explored ground
                 float bestScore = 0f;
                 List<Vector2Int> bestPath = null;
+                Vector2Int bestGoal = default;
                 foreach (var f in order)
                 {
                     if (visited.Contains(f)) continue;
                     var path = PathThrough(cur, f, visited);
                     if (path == null) continue;
                     float score;
+                    Vector2Int goal = f;
                     if (darkness) score = (float)rng.NextDouble() * 1.5f - 0.4f;
-                    else score = BranchValue(f, visited, pers, run) * Mathf.Pow(0.88f, path.Count - 1);
+                    else
+                    {
+                        float v = BranchValue(f, visited, pers, run, out goal);
+                        if (v < Love) continue;                       // only rooms he loves pull him off the way out
+                        score = v * Mathf.Pow(0.88f, path.Count - 1);
+                    }
                     if (score > bestScore + 0.001f || (bestPath != null && Mathf.Abs(score - bestScore) <= 0.001f && path.Count < bestPath.Count))
                     {
                         bestScore = score;
                         bestPath = path;
+                        bestGoal = goal;
                     }
                 }
                 if (bestPath == null) break;
+                if (!Detours.Exists(d => d.cell == bestGoal))
+                    Detours.Add((bestGoal, darkness ? "lost in the dark" : Reason(Card(bestGoal), pers)));
                 foreach (var s in bestPath) { route.Add(s); visited.Add(s); }
                 cur = bestPath[bestPath.Count - 1];
             }
@@ -391,12 +424,16 @@ namespace DungeonDraft
             // to the exit: cheapest path, preferring explored rooms
             var toExit = PathToExit(cur, visited);
             if (toExit != null) route.AddRange(toExit);
+            // detours whose room ended up on the way to the exit anyway aren't side trips
+            var onWay = new HashSet<Vector2Int>(route);
+            foreach (var p in order) if (!onWay.Contains(p)) Skipped.Add(p);
             return route;
         }
 
         /// <summary>Best desire in the unexplored branch behind f, discounted by distance.</summary>
-        float BranchValue(Vector2Int f, HashSet<Vector2Int> visited, Personality pers, RunState run)
+        float BranchValue(Vector2Int f, HashSet<Vector2Int> visited, Personality pers, RunState run, out Vector2Int goal)
         {
+            goal = f;
             float best = Desire(Card(f), pers, run);
             if (best < 0f) return best; // the first room has to be worth entering
             var seen = new HashSet<Vector2Int> { f };
@@ -409,7 +446,7 @@ namespace DungeonDraft
                 {
                     if (IsEnd(n) || visited.Contains(n) || !seen.Add(n)) continue;
                     float v = Desire(Card(n), pers, run) * Mathf.Pow(0.7f, d + 1) - 0.4f * Mathf.Max(0f, -Desire(Card(c), pers, run));
-                    if (v > best) best = v;
+                    if (v > best) { best = v; goal = n; }
                     q.Enqueue((n, d + 1));
                 }
             }

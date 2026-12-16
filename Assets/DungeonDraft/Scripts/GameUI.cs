@@ -404,6 +404,35 @@ namespace DungeonDraft
 
         void DrawWorldLabels()
         {
+            if (scr == Scr.Build && route != null && !TutGuided)
+            {
+                // why the hero leaves the way out ("Rogue: smells gold"), and the rooms he will walk past
+                string who = run.H.name.Split(' ')[1];
+                foreach (var d in board.Detours)
+                {
+                    if (d.why == null) continue;
+                    var gp = dio.WorldToGui(Diorama.Cell(d.cell) + new Vector3(0f, 0.15f, -0.32f), out bool vis);
+                    if (!vis) continue;
+                    string s = who + ": " + d.why;
+                    var st = St(fBold, 2.2f, TextAnchor.MiddleCenter, false);
+                    float w = st.CalcSize(new GUIContent(s)).x + 2.4f * U;
+                    Rect r = new Rect(gp.x - w * 0.5f, gp.y - 1.9f * U, w, 3.8f * U);
+                    RR(r, new Color(0.18f, 0.13f, 0.04f, 0.92f), 1.9f);
+                    RRLine(r, new Color(1f, 0.82f, 0.35f, 0.9f), Mathf.Max(1f, U * 0.2f), 1.9f);
+                    Txt(r, s, 2.2f, new Color(1f, 0.93f, 0.7f), TextAnchor.MiddleCenter, fBold, false);
+                }
+                foreach (var p in board.Skipped)
+                {
+                    var gp = dio.WorldToGui(Diorama.Cell(p) + new Vector3(0f, 0.15f, -0.32f), out bool vis);
+                    if (!vis) continue;
+                    string s = who + " skips";
+                    var st = St(fBold, 2.1f, TextAnchor.MiddleCenter, false);
+                    float w = st.CalcSize(new GUIContent(s)).x + 2.4f * U;
+                    Rect r = new Rect(gp.x - w * 0.5f, gp.y - 1.8f * U, w, 3.6f * U);
+                    RR(r, new Color(0.05f, 0.05f, 0.06f, 0.85f), 1.8f);
+                    Txt(r, s, 2.1f, new Color(0.7f, 0.7f, 0.72f), TextAnchor.MiddleCenter, fBold, false);
+                }
+            }
             if (scr == Scr.Build && combos != null)
             {
                 foreach (var c in combos)
@@ -584,7 +613,7 @@ namespace DungeonDraft
                 string hint;
                 if (CursesLeft()) hint = "Curses in your hand must be placed before you can go.";
                 else if (!board.ReachesExit()) hint = "Tap a card, then a glowing spot (or drag it). Build a path of rooms from the entrance to the exit.";
-                else hint = "The gold arrows show where " + run.H.name.Split(' ')[1] + " will walk. Add rooms, tap a placed room to take it back, or press Go.";
+                else hint = "The ghost shows how " + run.H.name.Split(' ')[1] + " will walk. He only leaves the way out for rooms he loves. Tap a placed room to take it back, or press Go.";
                 bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
                 if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: tap one to see where.";
                 Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
@@ -1560,7 +1589,7 @@ namespace DungeonDraft
         static readonly string[][] HelpPages =
         {
             new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Tap a card, then a glowing spot on the grid (or drag it there). Every room must touch the entrance or another room.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
-            new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, fighting, looting and healing. At every fork they choose by personality: the Greedy Rogue goes for treasure, the Cleric for healing, the Barbarian for the biggest fight.\n\nThe gold arrows show the exact route before you press GO." },
+            new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, taking the way to the exit. He only steps aside for rooms he loves: the Rogue for treasure and events, the Cleric for healing and shrines, the Barbarian for fights, the Paladin for evil and the undead, the Wizard for libraries and the unknown. Other side rooms he skips.\n\nBefore you press GO, a ghost of the hero walks the exact route, and tags show why he steps aside." },
             new[] { "COMBOS AND DANGER", "Rooms side by side can combo: spikes hurt the monsters next to them, a Library makes undead drop spell scrolls, two of the same monster make a Nest with a bigger fight and better loot.\n\nEvery card adds danger. Build past the floor's danger target for bonus gold and souls." },
             new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear for 9 slots: head, chest, gloves, boots, necklace, two rings and two hands. Each class uses its own weapons and armour weight. At camp you can equip, upgrade, reroll and salvage gear, rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
         };

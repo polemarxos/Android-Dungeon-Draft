@@ -892,6 +892,7 @@ namespace DungeonDraft
             bool overlays = followBlend < 0.5f;
             if (combosR != null) combosR.enabled = overlays;
             if (routeR != null) routeR.enabled = overlays;
+            TickGhost(Time.deltaTime, overlays && routeF != null && routeF.sharedMesh != null);
             cam.fieldOfView = camFov;
             cam.nearClipPlane = camMode == CamMode.Board ? 0.2f : 0.05f;
             cam.transform.rotation = camRot;
@@ -1263,31 +1264,111 @@ namespace DungeonDraft
             mb.Quad(c + new Vector3(-half.x, 0, -half.y), c + new Vector3(half.x, 0, -half.y), c + new Vector3(half.x, 0, half.y), c + new Vector3(-half.x, 0, half.y), col, Vector3.up);
         }
 
-        /// <summary>Glowing chevrons along the hero's planned route.</summary>
+        /// <summary>The planned route: a faint dotted trail, walked over and over by a ghost of the hero.</summary>
         public void SetRoute(List<Vector2Int> route)
         {
-            if (route == null || route.Count < 2) { routeF.sharedMesh = null; return; }
+            if (route == null || route.Count < 2) { routeF.sharedMesh = null; SetGhost(null); return; }
             var mb = new MB();
-            var count = new Dictionary<(Vector2Int, Vector2Int), int>();
+            var drawn = new HashSet<(Vector2Int, Vector2Int)>();
             for (int i = 0; i + 1 < route.Count; i++)
             {
                 var a = route[i]; var b = route[i + 1];
-                var key = (a, b);
-                count.TryGetValue(key, out int k);
-                count[key] = k + 1;
+                if (!drawn.Add((a, b)) || drawn.Contains((b, a))) continue;   // a way back over the same step isn't drawn twice
                 Vector3 pa = Cell(a), pb = Cell(b);
-                Vector3 dir = (pb - pa).normalized;
-                Vector3 side = new Vector3(dir.z, 0, -dir.x);
-                Vector3 off = side * (0.06f + 0.08f * k) + Vector3.up * (0.06f + 0.004f * i);
-                float t = i / (float)(route.Count - 1);
-                var col = Color.Lerp(new Color(1f, 0.85f, 0.35f, 0.85f), new Color(0.55f, 0.9f, 1f, 0.85f), t);
-                for (int s = 1; s <= 3; s++)
+                for (int s = 1; s <= 5; s++)
                 {
-                    Vector3 m = Vector3.Lerp(pa, pb, s / 4f) + off;
-                    Chevron(mb, m, dir, 0.075f, col);
+                    Vector3 m = Vector3.Lerp(pa, pb, s / 6f) + Vector3.up * 0.05f;
+                    Fill(mb, m, 0.018f, new Color(1f, 0.88f, 0.55f, 0.45f));
                 }
             }
             routeF.sharedMesh = mb.ToMesh("route");
+            SetGhost(route);
+        }
+
+        // ---------------------------------------------------------------- ghost walk
+        GameObject ghost;
+        Animation ghostAnim;
+        List<Vector3> ghostPath;
+        float ghostT, ghostPause;
+        int ghostSeg;
+        string ghostWalk, ghostIdle;
+        Material ghostMat;
+
+        void SetGhost(List<Vector2Int> route)
+        {
+            if (route == null || hero == null || hero.rig == null)
+            {
+                if (ghost != null) ghost.SetActive(false);
+                ghostPath = null;
+                return;
+            }
+            if (ghost == null || ghost.name != "ghost " + hero.rig.root.name)
+            {
+                if (ghost != null) Destroy(ghost);
+                ghost = Instantiate(hero.rig.root, boardRoot);
+                ghost.name = "ghost " + hero.rig.root.name;
+                foreach (var l in ghost.GetComponentsInChildren<Light>(true)) Destroy(l.gameObject);
+                foreach (var ps in ghost.GetComponentsInChildren<ParticleSystem>(true)) Destroy(ps.gameObject);
+                foreach (var tr in ghost.GetComponentsInChildren<TrailRenderer>(true)) Destroy(tr.gameObject);
+                if (ghostMat == null)
+                {
+                    var gs = Shader.Find("DungeonDraft/Ghost") ?? Resources.Load<Shader>("Ghost");
+                    ghostMat = gs != null ? new Material(gs) : new Material(glow);
+                    ghostMat.color = new Color(0.4f, 0.7f, 1f, 0.9f);
+                }
+                foreach (var r in ghost.GetComponentsInChildren<Renderer>(true))
+                {
+                    var ms = new Material[r.sharedMaterials.Length];
+                    for (int i = 0; i < ms.Length; i++) ms[i] = ghostMat;
+                    r.sharedMaterials = ms;
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+                ghostAnim = ghost.GetComponentInChildren<Animation>();
+                ghostWalk = hero.rig.walk; ghostIdle = hero.rig.idle;
+                if (ghostAnim != null) ghostAnim.cullingType = AnimationCullingType.AlwaysAnimate;
+            }
+            ghostPath = new List<Vector3>();
+            foreach (var c in route) ghostPath.Add(Cell(c) + new Vector3(0f, 0.02f, c == GameInfo.Entrance ? -0.15f : 0f));
+            ghostSeg = 0; ghostT = 0f; ghostPause = 0.4f;
+            ghost.transform.localPosition = ghostPath[0];
+            ghost.transform.localRotation = Quaternion.identity;
+            ghost.SetActive(true);
+            if (ghostAnim != null && ghostIdle != null && ghostAnim.GetClip(ghostIdle) != null) ghostAnim.CrossFade(ghostIdle, 0.1f);
+        }
+
+        void TickGhost(float dt, bool show)
+        {
+            if (ghost == null) return;
+            bool on = show && ghostPath != null && ghostPath.Count >= 2;
+            if (ghost.activeSelf != on) ghost.SetActive(on);
+            if (!on) return;
+            if (ghostPause > 0f)
+            {
+                ghostPause -= dt;
+                if (ghostPause <= 0f && ghostAnim != null && ghostWalk != null && ghostAnim.GetClip(ghostWalk) != null) ghostAnim.CrossFade(ghostWalk, 0.15f);
+                return;
+            }
+            var a = ghostPath[ghostSeg]; var b = ghostPath[ghostSeg + 1];
+            float len = Mathf.Max(0.01f, Vector3.Distance(a, b));
+            ghostT += dt * 1.1f / len;                        // about one room a second
+            var p = Vector3.Lerp(a, b, Mathf.Clamp01(ghostT));
+            ghost.transform.localPosition = p;
+            var d = b - a; d.y = 0;
+            if (d.sqrMagnitude > 0.0001f) ghost.transform.localRotation = Quaternion.Slerp(ghost.transform.localRotation, Quaternion.LookRotation(d), dt * 10f);
+            if (ghostT >= 1f)
+            {
+                ghostT = 0f; ghostSeg++;
+                if (ghostSeg >= ghostPath.Count - 1)
+                {
+                    // reached the exit: rest, then start again from the entrance
+                    ghostSeg = 0;
+                    ghostPause = 1.0f;
+                    ghost.transform.localPosition = ghostPath[0];
+                    ghost.transform.localRotation = Quaternion.identity;
+                    if (ghostAnim != null && ghostIdle != null && ghostAnim.GetClip(ghostIdle) != null) ghostAnim.CrossFade(ghostIdle, 0.1f);
+                }
+            }
         }
 
         static void Chevron(MB mb, Vector3 c, Vector3 dir, float s, Color col)

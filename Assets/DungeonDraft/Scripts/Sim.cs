@@ -580,7 +580,7 @@ namespace DungeonDraft
             manaShield = 0;
             if (run.hero == "wizard")
             {
-                float k = 0.15f * (run.SetCount("archmage") >= 2 ? 1.5f : 1f) * (run.HasFx("bigshield") ? 2f : 1f);
+                float k = 0.22f * (run.SetCount("archmage") >= 2 ? 1.5f : 1f) * (run.HasFx("bigshield") ? 2f : 1f);
                 manaShield = Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * k));
                 E(EvKind.Text, manaShield, "Mana Shield " + manaShield);
             }
@@ -630,7 +630,7 @@ namespace DungeonDraft
                 else Found(Items.Roll(run, meta, rng, 1, 4));
             }
             if (run.HasFx("bloodstone")) Heal(2);
-            if (run.hero == "cleric") { E(EvKind.Text, 0, "Blessing"); Heal(Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * (run.SetCount("saint") >= 4 ? 0.3f : 0.15f)))); }
+            if (run.hero == "cleric") { E(EvKind.Text, 0, "Blessing"); Heal(Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * (run.SetCount("saint") >= 4 ? 0.25f : 0.1f)))); }
             if (run.HasPerk("second_wind")) Heal(4);
             return true;
         }

@@ -56,7 +56,7 @@ namespace DungeonDraft
             "Monster rooms give XP and gold. Tap the Goblin Den, then the glowing spot above the entrance.",
             "Two of the same monster side by side make a NEST: one bigger fight, +50% loot. Put the other Goblin Den above it.",
             "A Spike Hall hurts the monsters next to it. Place it beside the goblins.",
-            "The Campfire heals the hero. Put it at the top: the path now reaches the exit and gold arrows show the hero's route.",
+            "The Campfire heals the hero. Put it at the top: the path now reaches the exit and a ghost of the hero shows his walk.",
             "Add the rest anywhere (the Rogue loves treasure), then press GO.",
         };
         bool Tut => run != null && run.tutorial && run.floor == 1 && scr == Scr.Build;

@@ -325,7 +325,7 @@ namespace DungeonDraft
             {
                 id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 28, atk = 3, def = 2, spd = 2, unlock = 300,
                 text = "Goes for healing and shrines, and stays away from monsters when it can.",
-                passive = "Blessing", passiveText = "Heals 15% of max HP after every won fight.",
+                passive = "Blessing", passiveText = "Heals 10% of max HP after every won fight.",
                 gear = new[] { "", "leather_vest", "", "", "", "", "worn_psalter", "wooden_icon" },
                 deck = new[] { "skeleton_crypt", "skeleton_crypt", "goblin_den", "rat_nest", "campfire", "shrine", "shrine", "library", "coin_cache", "spike_hall" },
                 cloak = Pal.H("E8E2D0"), skin = Pal.H("C99A72"), art = 1,
@@ -349,9 +349,9 @@ namespace DungeonDraft
             });
             Heroes.Add(new HeroDef
             {
-                id = "wizard", name = "Curious Wizard", pers = Personality.Curious, hp = 18, atk = 3, def = 0, spd = 2, unlock = 600,
+                id = "wizard", name = "Curious Wizard", pers = Personality.Curious, hp = 21, atk = 3, def = 0, spd = 2, unlock = 600,
                 text = "Explores every room it can reach and can't resist a library.",
-                passive = "Mana Shield", passiveText = "Starts every fight behind a shield worth 15% of max HP.",
+                passive = "Mana Shield", passiveText = "Starts every fight behind a shield worth 22% of max HP.",
                 deck = new[] { "library", "library", "rat_nest", "goblin_den", "skeleton_crypt", "campfire", "campfire", "gas_vent", "coin_cache", "shrine" },
                 cloak = Pal.H("4A3AC8"), skin = Pal.H("E0B48C"), art = 1,
             });
