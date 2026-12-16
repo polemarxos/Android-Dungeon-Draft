@@ -326,7 +326,7 @@ namespace DungeonDraft
         float pYaw = 200f;
         int pWanted = -10;
 
-        /// <summary>Rebuilds the turning 3D portrait of the hero in their current gear.</summary>
+        /// <summary>Rebuilds the standing 3D portrait of the hero in their current gear.</summary>
         public void BuildPortrait(HeroDef h, CosmeticDef look, RunState run)
         {
             if (!Kit.Ready) return;
@@ -378,7 +378,7 @@ namespace DungeonDraft
         int gWanted = -10;
         float gYaw = 200f;
 
-        /// <summary>A small turning 3D portrait of a hero for the hero select screen (one camera each, only while shown).</summary>
+        /// <summary>A small standing 3D portrait of a hero for the hero select screen (one camera each, only while shown).</summary>
         public Texture HeroShot(HeroDef h, CosmeticDef look)
         {
             if (!Kit.Ready) return null;
@@ -423,11 +423,10 @@ namespace DungeonDraft
         void UpdateGallery()
         {
             bool on = Time.frameCount - gWanted <= 2;
-            gYaw += Time.unscaledDeltaTime * 25f;
             foreach (var g in gallery.Values)
             {
                 if (g.cam != null) g.cam.enabled = on;
-                if (on && g.rig != null && g.rig.root != null) g.rig.root.transform.localRotation = Quaternion.Euler(0, gYaw, 0);
+                if (on && g.rig != null && g.rig.root != null) g.rig.root.transform.localRotation = Quaternion.Euler(0, 200f, 0);
             }
         }
 
@@ -440,8 +439,8 @@ namespace DungeonDraft
             bool on = Time.frameCount - pWanted <= 2 && pRig != null;
             pCam.enabled = on;
             if (!on) return;
-            pYaw += Time.unscaledDeltaTime * 22f;
-            if (pRig.root != null) pRig.root.transform.localRotation = Quaternion.Euler(0, pYaw, 0);
+            // standing still, a three-quarter view towards the camera (no spinning)
+            if (pRig.root != null) pRig.root.transform.localRotation = Quaternion.Euler(0, 200f, 0);
         }
         ReflectionProbe probe;
         float probeDirty = -1f;   // seconds until the reflections are re-rendered (after the board changes)

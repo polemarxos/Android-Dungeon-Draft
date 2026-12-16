@@ -1036,7 +1036,7 @@ namespace DungeonDraft
 
         void HeroStatsBox(Rect r)
         {
-            // turning 3D portrait of the hero in their gear, stats beside it
+            // standing 3D portrait of the hero in their gear, stats beside it
             var tex = dio.Portrait();
             float pw = r.width * 0.46f;
             if (tex != null) GUI.DrawTexture(new Rect(r.x + 0.4f * U, r.y + 0.4f * U, pw, r.height - 0.8f * U), tex, ScaleMode.ScaleAndCrop, false);
