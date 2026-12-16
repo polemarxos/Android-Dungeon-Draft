@@ -121,6 +121,7 @@ namespace DungeonDraft
         readonly Dictionary<string, string> runs = new Dictionary<string, string>();
         readonly Dictionary<string, float> seen = new Dictionary<string, float>();
         public CoopWalk lastWalk;
+        public bool NoDrops;                             // loopback test: never drop silent players
         float lastBroadcast;
 
         public CoopHost(string code, CoopPlayer me, int seed, Meta meta)
@@ -145,7 +146,7 @@ namespace DungeonDraft
             bool changed = false;
             foreach (var p in st.players)
             {
-                if (p.gone || p.pid == st.host) continue;
+                if (p.gone || p.pid == st.host || NoDrops) continue;
                 if (!seen.TryGetValue(p.pid, out float t)) { seen[p.pid] = now; continue; }
                 if (now - t > 60f) { changed |= Drop(p, now); }
             }

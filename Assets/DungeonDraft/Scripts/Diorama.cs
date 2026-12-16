@@ -767,6 +767,10 @@ namespace DungeonDraft
         }
 
         /// <summary>Swing to a side-on view of the fight between the hero and these foes.</summary>
+        /// <summary>Co-op: the whole party (null or one hero when playing alone).</summary>
+        public List<Actor> fightParty;
+        bool partyView;
+
         public void FightFocus(List<Actor> foes, bool boss)
         {
             if (camMode == CamMode.Board || hero == null) return;
@@ -777,6 +781,14 @@ namespace DungeonDraft
             fightTall = 0f;
             foreach (var f in foes) if (f != null && f.rig != null) fightTall = Mathf.Max(fightTall, f.rig.height * f.baseScale);
             var h = hero.transform.position;
+            partyView = false;
+            if (fightParty != null && fightParty.Count > 1)
+            {
+                // the middle of the living party, so the shot frames all of them
+                Vector3 ps = Vector3.zero; int pn = 0;
+                foreach (var a in fightParty) if (a != null && a.gameObject.activeSelf && !a.Dead) { ps += a.transform.position; pn++; }
+                if (pn > 1) { h = ps / pn; partyView = true; }
+            }
             fightMid = (h + c) * 0.5f;
             fightAxis = c - h; fightAxis.y = 0;
             if (fightAxis.sqrMagnitude < 0.0001f) fightAxis = Vector3.forward;
@@ -859,6 +871,13 @@ namespace DungeonDraft
                     // (big bosses: climb higher rather than back away, so room walls never get between camera and fight)
                     wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.9f + fightBoss * 0.4f + tall * 3.0f);
                     var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f + tall * 0.35f);
+                    if (partyView && tall <= 0.05f)
+                    {
+                        // party fights: from behind the heroes, so their row spreads across the screen instead of hiding each other
+                        float pd = d + 0.35f;
+                        wantPos = fightMid - fightAxis * pd * 0.85f + side * pd * 0.3f + Vector3.up * (2.0f + fightBoss * 0.4f);
+                        look = fightMid + Vector3.up * 0.2f;
+                    }
                     if (tall > 0.05f)
                     {
                         // giant foes: a steep view from the south, high above the room walls, so nothing can block it

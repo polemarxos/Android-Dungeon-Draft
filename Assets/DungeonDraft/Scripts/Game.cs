@@ -569,6 +569,7 @@ namespace DungeonDraft
                     if (foes.Count > 0) hero.Face(foes[0].transform.position - hero.transform.position);
                     if (coop && foes.Count > 0) foreach (var pa in party) if (pa != null && !pa.Dead) pa.Face(foes[0].transform.position - pa.transform.position);
                     bool boss = e.cell == GameInfo.Exit && board.boss != null;
+                    dio.fightParty = coop ? party : null;
                     if (!skipping) dio.FightFocus(foes, boss);
                     float extra = skipping ? 0f : HeroBeforeFight(hero, boss);
                     if (boss)

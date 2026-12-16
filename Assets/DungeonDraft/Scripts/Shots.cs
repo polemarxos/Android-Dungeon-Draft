@@ -451,6 +451,7 @@ namespace DungeonDraft
             ResetCoop();
             coopHost = new CoopHost(coopCode, new CoopPlayer { pid = MyPid, name = "You", hero = "paladin" }, 777, meta);
             coopHost.send = m => loopDown.Enqueue(m);
+            coopHost.NoDrops = true;
             var fakes = new List<(string pid, string name, string hero)> { ("FAKE1", "Maria", "wizard"), ("FAKE2", "Nikos", "rogue") };
             var fakeRuns = new Dictionary<string, RunState>();
             int fakeSentRun = 0, fakeSentCamp = 0;
