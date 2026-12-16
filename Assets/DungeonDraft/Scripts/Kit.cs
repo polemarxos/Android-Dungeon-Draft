@@ -348,18 +348,45 @@ namespace DungeonDraft
                     s.glowR = Glow(main); s.glowL = Glow(off);
                     break;
                 case "barbarian":
-                    if (main == null || main.B.icon == "sword2") late.Add("2H_Axe");
-                    if (main != null && main.B.icon == "sword2") s.weaponR = "KK/Weapons/sword_2handed";
+                {
+                    bool two = main != null && Items.TwoHanded(main.B);
+                    // two-hander: the built-in great axe, or a greatsword model
+                    if (!two || main.B.icon == "sword2") late.Add("2H_Axe");
+                    if (two && main.B.icon == "sword2") s.weaponR = "KK/Weapons/sword_2handed";
+                    // one-handers: the built-in axes for axes and maces, sword models for swords
+                    if (two || main == null || main.B.icon == "sword1") late.Add("1H_Axe");
+                    if (!two && main != null && main.B.icon == "sword1") s.weaponR = "KK/Weapons/sword_1handed";
+                    if (off == null || off.B.icon == "sword1") late.Add("1H_Axe_Offhand");
+                    if (off != null && off.B.icon == "sword1") s.weaponL = "KK/Weapons/sword_1handed";
+                    if (main != null && !two && off != null) s.attack = "Dualwield_Melee_Attack_Slice";
+                    else if (main != null && !two) s.attack = "1H_Melee_Attack_Chop";
                     if (head == null) late.Add("Barbarian_Hat");
-                    s.partsR = new[] { "2H_Axe" };
-                    s.glowR = Glow(main);
+                    s.partsR = new[] { "2H_Axe", "1H_Axe" }; s.partsL = new[] { "1H_Axe_Offhand" };
+                    s.glowR = Glow(main); s.glowL = Glow(off);
                     break;
-                case "cleric":
-                    if (off != null) s.weaponR = "KK/Weapons/wand";
-                    if (main != null) s.weaponL = "KK/Weapons/spellbook_open";
+                }
+                case "paladin":
+                {
+                    if (main == null) late.Add("1H_Sword");
+                    string shield = off == null ? null : off.B.legendary ? "Spike_Shield" : off.B.icon == "buckler" ? "Round_Shield" : off.B.tier >= 8 ? "Rectangle_Shield" : "Badge_Shield";
+                    foreach (var sh in new[] { "Round_Shield", "Badge_Shield", "Rectangle_Shield", "Spike_Shield" }) if (sh != shield) late.Add(sh);
                     if (head == null) late.Add("Knight_Helmet");
-                    s.glowR = Glow(off); s.glowL = Glow(main);
+                    s.partsR = new[] { "1H_Sword" }; s.partsL = shield != null ? new[] { shield } : null;
+                    s.glowR = Glow(main); s.glowL = Glow(off);
                     break;
+                }
+                case "cleric":
+                case "wizard":
+                {
+                    bool staff = main != null && main.B.slot == ItemSlot.Staff;
+                    if (!staff) late.Add("2H_Staff");
+                    if (staff || main == null) late.Add("Spellbook_open");
+                    if (staff || off == null) late.Add("1H_Wand");
+                    if (h.id == "wizard" && head == null) late.Add("Mage_Hat");
+                    s.partsR = new[] { "2H_Staff", "Spellbook_open" }; s.partsL = new[] { "1H_Wand" };
+                    s.glowR = Glow(main); s.glowL = Glow(off);
+                    break;
+                }
             }
             s.hideLate = late.ToArray();
             return s;
@@ -370,10 +397,22 @@ namespace DungeonDraft
             var s = new CharSpec { kind = "kk", height = 0.5f, rim = new Color(1f, 0.85f, 0.6f, 0.45f) };
             switch (h.id)
             {
-                case "cleric":
+                case "paladin":
                     s.path = "KK/Chars/Knight"; s.tex = "KK/Tex/knight_texture";
-                    s.hide = new[] { "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword", "Round_Shield" };
+                    s.hide = new[] { "1H_Sword_Offhand", "2H_Sword" };
                     s.tintParts = new[] { "Knight_Cape" };
+                    break;
+                case "cleric":
+                    // the Mage body in white and gold robes, without the pointed hat
+                    s.path = "KK/Chars/Mage"; s.tex = "KK/Tex/mage_texture"; s.attack = "Spellcast_Shoot";
+                    s.hide = new[] { "Mage_Hat", "2H_Staff", "Spellbook" };
+                    s.tintParts = new[] { "Mage_Body", "Mage_Cape", "Mage_ArmLeft", "Mage_ArmRight" };
+                    s.tint = Pal.H("F4ECD8");
+                    break;
+                case "wizard":
+                    s.path = "KK/Chars/Mage"; s.tex = "KK/Tex/mage_texture"; s.attack = "Spellcast_Shoot";
+                    s.hide = new[] { "Spellbook" };
+                    s.tintParts = new[] { "Mage_Cape", "Mage_Hat" };
                     break;
                 case "barbarian":
                     s.path = "KK/Chars/Barbarian"; s.tex = "KK/Tex/barbarian_texture"; s.attack = "2H_Melee_Attack_Chop";
@@ -386,9 +425,9 @@ namespace DungeonDraft
                     s.tintParts = new[] { "Rogue_Cape", "Rogue_Head_Hooded" };
                     break;
             }
-            s.personality = h.id == "cleric" ? "cleric" : h.id == "barbarian" ? "barbarian" : "rogue";
+            s.personality = h.id;
             if (look != null && look.cost > 0) s.tint = Color.Lerp(Color.white, look.a * 1.6f, 0.75f);
-            else s.tintParts = null;
+            else if (h.id != "cleric") s.tintParts = null;
             return s;
         }
 

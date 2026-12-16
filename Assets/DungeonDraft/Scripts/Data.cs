@@ -18,7 +18,7 @@ namespace DungeonDraft
 
     public enum CardType { Monster, Treasure, Support, Trap, Curse, Boss }
 
-    public enum Personality { Greedy, Cautious, Reckless }
+    public enum Personality { Greedy, Cautious, Reckless, Righteous, Curious }
 
 
     public class MonsterDef
@@ -54,6 +54,7 @@ namespace DungeonDraft
     public class HeroDef
     {
         public string id, name, text;
+        public string passive, passiveText;   // class passive (see Sim)
         public Personality pers;
         public int hp, atk, def, spd;
         public string[] gear;
@@ -229,6 +230,7 @@ namespace DungeonDraft
             {
                 id = "rogue", name = "Greedy Rogue", pers = Personality.Greedy, hp = 20, atk = 3, def = 0, spd = 3,
                 text = "Goes for treasure and gold at every fork, even into danger.",
+                passive = "Backstab", passiveText = "The first hit of every fight is a critical hit.",
                 gear = new[] { "", "", "lockpick_gloves", "", "", "", "rusty_dagger", "rusty_dagger" },
                 deck = new[] { "rat_nest", "goblin_den", "goblin_den", "skeleton_crypt", "coin_cache", "vault", "campfire", "campfire", "spike_hall", "shrine" },
                 cloak = Pal.H("2E3B4E"), skin = Pal.H("E0B48C"), art = 0,
@@ -237,6 +239,7 @@ namespace DungeonDraft
             {
                 id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 3, def = 2, spd = 2, unlock = 300,
                 text = "Goes for healing and shrines, and stays away from monsters when it can.",
+                passive = "Blessing", passiveText = "Heals 15% of max HP after every won fight.",
                 gear = new[] { "", "leather_vest", "", "", "", "", "worn_psalter", "wooden_icon" },
                 deck = new[] { "skeleton_crypt", "skeleton_crypt", "goblin_den", "rat_nest", "campfire", "shrine", "shrine", "library", "coin_cache", "spike_hall" },
                 cloak = Pal.H("E8E2D0"), skin = Pal.H("C99A72"), art = 1,
@@ -245,9 +248,26 @@ namespace DungeonDraft
             {
                 id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 28, atk = 4, def = 0, spd = 1, unlock = 500,
                 text = "Always takes the hardest fight on offer.",
+                passive = "Bloodrage", passiveText = "+50% ATK while below half HP.",
                 gear = new[] { "", "", "", "", "", "", "greataxe", "" },
                 deck = new[] { "goblin_den", "goblin_den", "orc_barracks", "rat_nest", "spider_lair", "campfire", "campfire", "coin_cache", "blacksmith", "pit" },
                 cloak = Pal.H("8A3A22"), skin = Pal.H("D9A27A"), art = 2,
+            });
+            Heroes.Add(new HeroDef
+            {
+                id = "paladin", name = "Righteous Paladin", pers = Personality.Righteous, hp = 24, atk = 3, def = 1, spd = 1, unlock = 400,
+                text = "Hunts the undead and the strongest foes, and steps around traps.",
+                passive = "Bulwark", passiveText = "With a shield, blocks the first enemy hit of every fight.",
+                deck = new[] { "skeleton_crypt", "skeleton_crypt", "goblin_den", "orc_barracks", "campfire", "campfire", "shrine", "armory", "coin_cache", "spike_hall" },
+                cloak = Pal.H("3A5AA8"), skin = Pal.H("D9A27A"), art = 1,
+            });
+            Heroes.Add(new HeroDef
+            {
+                id = "wizard", name = "Curious Wizard", pers = Personality.Curious, hp = 18, atk = 3, def = 0, spd = 2, unlock = 600,
+                text = "Explores every room it can reach and can't resist a library.",
+                passive = "Mana Shield", passiveText = "Starts every fight behind a shield worth 15% of max HP.",
+                deck = new[] { "library", "library", "rat_nest", "goblin_den", "skeleton_crypt", "campfire", "campfire", "gas_vent", "coin_cache", "shrine" },
+                cloak = Pal.H("4A3AC8"), skin = Pal.H("E0B48C"), art = 1,
             });
 
             // ---------- Level-up perks ----------
@@ -263,8 +283,10 @@ namespace DungeonDraft
 
             // ---------- Meta unlocks (Souls) ----------
             InitMeta();
-            Unlocks.Add(new MetaUnlock { id = "hero:cleric", name = "Cautious Cleric", text = "New hero: 26 HP, DEF 2, Holy Mace.", cost = 300 });
-            Unlocks.Add(new MetaUnlock { id = "hero:barbarian", name = "Reckless Barbarian", text = "New hero: 30 HP, ATK 5, Greataxe.", cost = 500 });
+            Unlocks.Add(new MetaUnlock { id = "hero:cleric", name = "Cautious Cleric", text = "New hero: holy book and relic, robes. Blessing heals after fights.", cost = 300 });
+            Unlocks.Add(new MetaUnlock { id = "hero:paladin", name = "Righteous Paladin", text = "New hero: sword or mace with a shield, heavy armour. Bulwark blocks the first hit.", cost = 400 });
+            Unlocks.Add(new MetaUnlock { id = "hero:barbarian", name = "Reckless Barbarian", text = "New hero: a two-hander or a weapon in each hand, light armour. Bloodrage below half HP.", cost = 500 });
+            Unlocks.Add(new MetaUnlock { id = "hero:wizard", name = "Curious Wizard", text = "New hero: staff, or book and relic, robes. Starts every fight behind a Mana Shield.", cost = 600 });
             Unlocks.Add(new MetaUnlock { id = "card:wraith_gate", name = "Wraith Gate", text = "New monster room in the card rewards.", cost = 100 });
             Unlocks.Add(new MetaUnlock { id = "card:relic_altar", name = "Relic Altar", text = "New treasure room: rare-or-better gear.", cost = 120 });
             Unlocks.Add(new MetaUnlock { id = "card:gem_vein", name = "Gem Vein", text = "New treasure room: gold for each monster next to it.", cost = 80 });
@@ -320,6 +342,14 @@ namespace DungeonDraft
             K("barbarian_frost", "Frost", CosKind.Hero, 80, "4A7A9A", "D9A27A", "barbarian");
             K("barbarian_ash", "Ash", CosKind.Hero, 120, "4A4A4A", "B98A6A", "barbarian");
             K("barbarian_blood", "Blood", CosKind.Hero, 200, "6A0A10", "D9A27A", "barbarian");
+            K("paladin_default", "Azure", CosKind.Hero, 0, "3A5AA8", "D9A27A", "paladin");
+            K("paladin_crimson", "Crusader", CosKind.Hero, 80, "A82A2A", "D9A27A", "paladin");
+            K("paladin_white", "Dawn", CosKind.Hero, 120, "F0E8D0", "D9A27A", "paladin");
+            K("paladin_black", "Oathbreaker", CosKind.Hero, 200, "1A1820", "C8A080", "paladin");
+            K("wizard_default", "Indigo", CosKind.Hero, 0, "4A3AC8", "E0B48C", "wizard");
+            K("wizard_ember", "Ember", CosKind.Hero, 80, "C84A1A", "E0B48C", "wizard");
+            K("wizard_frost", "Frost", CosKind.Hero, 120, "6AB8E8", "E0B48C", "wizard");
+            K("wizard_void", "Void", CosKind.Hero, 200, "1A1028", "C8A080", "wizard");
         }
 
         public static HeroDef Hero(string id)

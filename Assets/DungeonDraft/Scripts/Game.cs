@@ -577,8 +577,25 @@ namespace DungeonDraft
                     var f = FoeAt(e.idx);
                     if (f != null) f.Hit(Pal.H("A0D8FF"));
                     if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
-                    Float(Above(f, 0.55f), "-" + e.a + " ally", Pal.H("A0D8FF"), 0.8f);
+                    string what = e.s ?? "ally";
+                    var col = what == "arcane" ? Pal.H("B48CFF") : what == "chain" ? Pal.H("8FD8FF") : what == "thorns" ? Pal.H("9AE07A") : Pal.H("A0D8FF");
+                    Float(Above(f, 0.55f), "-" + e.a + " " + what, col, 0.8f);
+                    if (!skipping && what == "arcane" && f != null) Fx.Burst(f.transform.position + Vector3.up * 0.2f, "magic");
                     return 0.25f;
+                }
+                case EvKind.Dodge:
+                {
+                    var f = FoeAt(e.idx);
+                    if (f != null) f.Lunge(hero.transform.position - f.transform.position);
+                    string what = e.s ?? "Dodge!";
+                    if (!skipping)
+                    {
+                        if (what.StartsWith("Blocked")) { if (!hero.Act("Block_Hit", 0.5f)) hero.Act("Block", 0.5f); sfx.Play("hit", 0.5f, 0.7f); }
+                        else if (what.StartsWith("Shield")) { Fx.Burst(Mid(hero), "magic"); sfx.Play("magic", 0.4f, 1.4f); }
+                        else hero.Act("Dodge_Backward", 0.5f);
+                    }
+                    Float(Above(hero) + SideOffset(-0.13f), what, Pal.H("9FD8FF"), 1f);
+                    return 0.4f;
                 }
                 case EvKind.EnemyHit:
                 {
@@ -718,6 +735,12 @@ namespace DungeonDraft
                     break;
                 case "cleric":
                     if (hero.Act("Spellcast_Raise", 0.8f)) { Fx.Burst(Mid(hero) + Vector3.up * 0.1f, "heal"); sfx.Play("magic", 0.5f, 1.2f); return 0.45f; }
+                    break;
+                case "wizard":
+                    if (hero.Act("Spellcast_Raise", 0.8f)) { Fx.Burst(Mid(hero) + Vector3.up * 0.1f, "magic"); sfx.Play("magic", 0.5f, 1f); return 0.45f; }
+                    break;
+                case "paladin":
+                    if (hero.Act("Block", 0.6f) || hero.Act("Cheer", 0.6f)) { sfx.Play("hit", 0.4f, 0.8f); return 0.35f; }
                     break;
                 default:
                     if (boss && hero.Act("Dodge_Backward", 0.6f)) return 0.3f;

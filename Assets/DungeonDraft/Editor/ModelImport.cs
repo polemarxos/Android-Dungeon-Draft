@@ -11,7 +11,7 @@ namespace DungeonDraft.EditorTools
     /// </summary>
     public class ModelImport : AssetPostprocessor
     {
-        const int Version = 4; // bump to force a re-import when these rules change
+        const int Version = 5; // bump to force a re-import when these rules change
 
         static readonly HashSet<string> Keep = new HashSet<string>
         {
@@ -27,6 +27,7 @@ namespace DungeonDraft.EditorTools
             // room interactions and personality
             "Interact", "PickUp", "Use_Item", "Sit_Floor_Down", "Sit_Floor_Idle", "Sit_Floor_StandUp",
             "Walking_B", "Walking_C", "Idle_B", "No", "Jump",
+            "Block", "Blocking", "Spellcasting",
             // Quaternius monsters
             "Walk", "Run", "Punch", "Weapon", "HitReact", "Death", "Yes", "Wave",
             "Bite_Front", "HitRecieve", "Dance", "Flying_Idle", "Fast_Flying", "Headbutt",

@@ -300,7 +300,7 @@ namespace DungeonDraft
                     if (!pick) { run.baseMaxHp = Mathf.Max(5, run.baseMaxHp - 5); run.ClampHp(); E(EvKind.Text, 0, "-5 Max HP"); }
                     else E(EvKind.Text, 0, "Lockpicked!");
                     // deeper altars sometimes hold a piece of the Lich Lord's regalia
-                    if (run.floor >= 4 && rng.NextDouble() < 0.25) Found(Items.RollSet(run, "lich", rng));
+                    if (run.floor >= 4 && rng.NextDouble() < 0.25) Found(Items.RollSet(run, rng));
                     else Found(Items.Roll(run, meta, rng, 2, 4));
                     break;
                 }
@@ -426,8 +426,8 @@ namespace DungeonDraft
         public static int Hit(int atk, int def) => Mathf.Max(1, Mathf.Max(atk - def, Mathf.CeilToInt(atk * ArmourFloor)));
         public static float ArmourFloor = 0.3f;
 
-        public static float Act2Hp = 1.2f; public static int Act2Atk = 2;
-        public static float HpK = 0.28f, HpK2 = 0.03f, AtkK = 1.0f, DefK = 0.35f, BossHp = 1.35f, BossAtk = 2f;
+        public static float Act2Hp = 1.3f; public static int Act2Atk = 3;
+        public static float HpK = 0.3f, HpK2 = 0.04f, AtkK = 1.15f, DefK = 0.35f, BossHp = 1.35f, BossAtk = 2f;
 
         /// <summary>Returns true if the hero survives.</summary>
         bool Fight(List<CardDef> rooms, string title, bool nest = false)
@@ -474,6 +474,17 @@ namespace DungeonDraft
             firstBlow = run.HasFx("firstblow");
             rage = 0;
             if (run.HasFx("dawn")) Heal(4);
+            // class passives that act at the start of a fight
+            backstab = run.hero == "rogue";
+            var off = run.Worn(EqSlot.Off);
+            blocks = run.hero == "paladin" && off != null && off.B.slot == ItemSlot.Shield ? (run.SetCount("templar") >= 4 ? 2 : 1) : 0;
+            manaShield = 0;
+            if (run.hero == "wizard")
+            {
+                float k = 0.15f * (run.SetCount("archmage") >= 2 ? 1.5f : 1f) * (run.HasFx("bigshield") ? 2f : 1f);
+                manaShield = Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * k));
+                E(EvKind.Text, manaShield, "Mana Shield " + manaShield);
+            }
             int maxSpd = 0;
             foreach (var fo in foes) maxSpd = Mathf.Max(maxSpd, fo.spd);
             bool heroFirst = Spd >= maxSpd;
@@ -509,20 +520,21 @@ namespace DungeonDraft
                 if (boss)
                 {
                     // the Warden's hoard: a piece of his set and a magic-or-better item
-                    Found(Items.RollSet(run, "warden", rng));
+                    Found(Items.RollSet(run, rng));
                     Found(Items.Roll(run, meta, rng, 1, 4));
                 }
                 else Found(Items.Roll(run, meta, rng, 1, 4));
             }
             if (run.HasFx("bloodstone")) Heal(2);
+            if (run.hero == "cleric") { E(EvKind.Text, 0, "Blessing"); Heal(Mathf.Max(1, Mathf.RoundToInt(run.MaxHp * (run.SetCount("saint") >= 4 ? 0.3f : 0.15f)))); }
             if (run.HasPerk("second_wind")) Heal(4);
             return true;
         }
 
         static bool AllDead(List<Foe> foes) { foreach (var f in foes) if (f.hp > 0) return false; return true; }
 
-        bool firstBlow;
-        int rage;
+        bool firstBlow, backstab;
+        int rage, blocks, manaShield;
 
         void HeroTurn(List<Foe> foes, int round, bool ally)
         {
@@ -540,15 +552,20 @@ namespace DungeonDraft
                 target = FirstAlive(foes);
                 if (target >= 0) Strike(foes, target, 2, EvKind.AllyHit).s = "ally";
             }
-            if (run.SetCount("lich") >= 4)
+            if (run.SetCount("archmage") >= 4 && round % 3 == 0)
+            {
+                int blast = Mathf.Max(1, Atk / 2);
                 for (int k = 0; k < foes.Count; k++)
-                    if (foes[k].hp > 0) { Strike(foes, k, 2, EvKind.AllyHit).s = "drain"; Heal(1); }
+                    if (foes[k].hp > 0) Strike(foes, k, blast, EvKind.AllyHit).s = "arcane";
+            }
         }
 
         void HeroStrike(List<Foe> foes, int target)
         {
             var fo = foes[target];
-            int dmg = Hit(Atk + rage, fo.def_);
+            int atk = Atk + rage;
+            if (run.hero == "barbarian" && (run.hp * 2 < run.MaxHp || run.SetCount("bloodfury") >= 4)) atk = Mathf.RoundToInt(atk * 1.5f);
+            int dmg = Hit(atk, fo.def_);
             if (run.HasFx("venom")) dmg += 2;
             if (fo.undead)
             {
@@ -556,11 +573,16 @@ namespace DungeonDraft
                 if (run.HasFx("holy")) dmg *= 2;
                 if (run.HasPerk("slayer")) dmg += 2;
             }
-            bool crit = run.Crit > 0 && rng.Next(100) < run.Crit;
+            bool crit = (run.Crit > 0 && rng.Next(100) < run.Crit) || backstab;
+            backstab = false;
             if (crit) dmg *= 2;
             if (firstBlow) { dmg *= 3; firstBlow = false; crit = true; }
             var hit = Strike(foes, target, dmg, EvKind.HeroHit);
             if (crit) hit.s = "crit";
+            if (fo.hp <= 0 && run.HasFx("killheal")) Heal(3);
+            if (run.HasFx("chain"))
+                for (int k = 0; k < foes.Count; k++)
+                    if (k != target && foes[k].hp > 0) { Strike(foes, k, Mathf.Max(1, dmg / 2), EvKind.AllyHit).s = "chain"; break; }
             if (run.Lifesteal > 0)
             {
                 vampCarry += dmg * run.Lifesteal / 100f;
@@ -591,13 +613,27 @@ namespace DungeonDraft
             {
                 var fo = foes[i];
                 if (fo.hp <= 0) continue;
+                if (blocks > 0)
+                {
+                    blocks--;
+                    var bl = E(EvKind.Dodge, 0, "Blocked!");
+                    bl.idx = i;
+                    continue;
+                }
                 if (run.Dodge > 0 && rng.Next(100) < run.Dodge)
                 {
-                    E(EvKind.Dodge).idx = i;
+                    E(EvKind.Dodge, 0, "Dodge!").idx = i;
                     continue;
                 }
                 int effDef = Mathf.RoundToInt(Def * (1f - fo.def.pierce));
                 int dmg = Hit(fo.atk, effDef);
+                if (manaShield > 0)
+                {
+                    int soak = Mathf.Min(manaShield, dmg);
+                    manaShield -= soak;
+                    dmg -= soak;
+                    if (dmg <= 0) { var sh = E(EvKind.Dodge, soak, "Shield -" + soak); sh.idx = i; continue; }
+                }
                 run.hp -= dmg;
                 var e = E(EvKind.EnemyHit, dmg);
                 e.idx = i;

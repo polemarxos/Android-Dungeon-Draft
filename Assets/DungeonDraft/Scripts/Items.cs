@@ -5,10 +5,13 @@ using UnityEngine;
 namespace DungeonDraft
 {
     /// <summary>What kind of item a base is (decides which equipment slot it can go in).</summary>
-    public enum ItemSlot { Head, Chest, Gloves, Boots, Ring, Dagger, TwoHand, Book, Relic }
+    public enum ItemSlot { Head, Chest, Gloves, Boots, Ring, Dagger, TwoHand, Book, Relic, Necklace, OneHand, Shield, Staff }
 
-    /// <summary>The hero's 8 equipment slots.</summary>
-    public enum EqSlot { Head, Chest, Gloves, Boots, Ring1, Ring2, Main, Off }
+    /// <summary>The hero's 9 equipment slots (Neck was added last so older indices stay put).</summary>
+    public enum EqSlot { Head, Chest, Gloves, Boots, Ring1, Ring2, Main, Off, Neck }
+
+    /// <summary>Armour weight: who can wear a head/chest/gloves/boots piece. None = anyone (rings, necklaces, some legendaries).</summary>
+    public enum Weight { None, Light, Heavy, Robe }
 
     public enum Rarity { Common, Magic, Rare, Epic, Legendary, Set }
 
@@ -93,6 +96,8 @@ namespace DungeonDraft
         public int minFloor = 1;
         public bool legendary;
         public string unlock;        // meta unlock id needed before it drops
+        public Weight weight;        // armour weight (head, chest, gloves, boots)
+        public int tier;             // 0.. within its family (for starting gear and sorting)
     }
 
     public class SetDef
@@ -135,158 +140,234 @@ namespace DungeonDraft
 
         static void L(ItemBase b, string unlock = null) { b.legendary = true; b.unlock = unlock; }
 
+        // ---------------------------------------------------------------- the catalogue (built from tier tables)
+        static readonly string[] LightMat = { "Ragged", "Leather", "Studded", "Hardened", "Boiled", "Ranger's", "Scout's", "Wolfhide", "Shadow", "Duskstalker", "Drakeskin", "Wyvernhide", "Phantom", "Eclipse", "Abyssal" };
+        static readonly string[] HeavyMat = { "Rusty", "Iron", "Bronze", "Steel", "Chain", "Banded", "Knight's", "Vanguard", "Crusader's", "Gilded", "Mithril", "Runeforged", "Dragonbone", "Celestial", "Godforged" };
+        static readonly string[] RobeMat = { "Linen", "Woolen", "Acolyte's", "Novice's", "Silk", "Scholar's", "Sage's", "Mystic", "Arcane", "Astral", "Starweave", "Seraph's", "Voidsilk", "Archon's", "Eternal" };
+        static readonly string[] MetalMat = { "Rusty", "Iron", "Bronze", "Steel", "Fine", "Tempered", "Masterwork", "Silver", "Runed", "Obsidian", "Mithril", "Dragonbone", "Starmetal", "Celestial", "Godslayer" };
+        static readonly string[] WoodMat = { "Worn", "Oak", "Ashwood", "Bound", "Gilded", "Scholar's", "Runic", "Ivory", "Moonlit", "Sunforged", "Astral", "Ancient", "Seraphic", "Voidtouched", "Eternal" };
+
+        static readonly string[] LightCol = { "7A6A50", "8A5A34", "7A5030", "6A4A2A", "9A6A3A", "4E6A3A", "5A6A4A", "8A8070", "3A3550", "2E2A40", "8A3A2A", "4A6A5A", "6A6A9A", "2A2A34", "4A2A6A" };
+        static readonly string[] HeavyCol = { "8A6A50", "9AA0A8", "B08A4A", "B8BEC8", "A0A6B0", "8A9AB0", "C0C6D0", "7A8AA0", "D8D0B8", "D8A838", "C8E0F0", "6A9AD8", "E0D6BC", "F0E8B0", "FFD870" };
+        static readonly string[] RobeCol = { "C8B898", "A89070", "8A3A3A", "6A4A8A", "C8C0E0", "3A4A8A", "4A7A5A", "6A3A8A", "3A6AC8", "2A4AA0", "8A6AE0", "F0E0B0", "3A2A4A", "B03A8A", "F0F0FF" };
+        static readonly string[] MetalCol = { "B08060", "9AA0A8", "B08A4A", "B8BEC8", "C8CCD8", "A0A6B0", "D0D4DC", "E0E4EC", "8FB8E8", "3A3550", "C8E0F0", "E0D6BC", "9F7AE8", "FFF0A0", "D83A2A" };
+        static readonly string[] WoodCol = { "8A5A34", "9A7A4A", "B09060", "6A3A2A", "D8A838", "3A4A8A", "4A7A5A", "E8E0D0", "8FB8E8", "F0A040", "6A6AE0", "A08A6A", "FFF0C0", "5A2A7A", "F0F0FF" };
+
+        static int MinFloor(int t) => 1 + t * 9 / 14;
+        static float TierMul(int t) => 1f + 0.13f * t;
+        static int Tv(int v, int t) => v == 0 ? 0 : v > 0 ? Mathf.Max(1, Mathf.RoundToInt(v * TierMul(t))) : v;
+
+        /// <summary>A fixed extra that grows with the tier.</summary>
+        static string Fx(string k, int t)
+        {
+            int v;
+            switch (k)
+            {
+                case "crit": case "dodge": v = 2 + t / 2; break;
+                case "life": v = 2 + t / 3; break;
+                case "thorns": v = 1 + t / 3; break;
+                case "atk": case "def": case "spd": v = 1 + t / 6; break;
+                case "hp": v = 3 + t; break;
+                default: v = 8 + 3 * t; break;   // tres, heal, pres, undead, gold
+            }
+            return k + ":" + v;
+        }
+
+        static ItemBase T(string id, string name, ItemSlot slot, Weight w, int t, string icon, string color, int atk, int def, int hp, int spd, params string[] ax)
+        {
+            var b = B(id, name, slot, icon, color, Tv(atk, t), Tv(def, t), Tv(hp, t), spd + (spd > 0 && t >= 9 ? 1 : 0), MinFloor(t), null, null, ax);
+            b.weight = w; b.tier = t;
+            return b;
+        }
+
         public static void Init()
         {
             if (List.Count > 0) return;
-            const ItemSlot H = ItemSlot.Head, C = ItemSlot.Chest, G = ItemSlot.Gloves, F = ItemSlot.Boots, R = ItemSlot.Ring,
-                D = ItemSlot.Dagger, T = ItemSlot.TwoHand, K = ItemSlot.Book, Q = ItemSlot.Relic;
+            const ItemSlot H = ItemSlot.Head, C = ItemSlot.Chest, G = ItemSlot.Gloves, F = ItemSlot.Boots, R = ItemSlot.Ring, N = ItemSlot.Necklace,
+                D = ItemSlot.Dagger, O = ItemSlot.OneHand, S = ItemSlot.Shield, T2 = ItemSlot.TwoHand, ST = ItemSlot.Staff, K = ItemSlot.Book, Q = ItemSlot.Relic;
 
-            // ---------- head ----------
-            B("leather_cap", "Leather Cap", H, "cap", "8A5A34", 0, 1, 2, 0);
-            B("feathered_hat", "Feathered Hat", H, "hat", "4E6A3A", 0, 0, 2, 1);
-            B("lantern_hood", "Lantern Hood", H, "hood", "C8902E", 0, 1, 0, 0, 1, "Cancels Darkness. You see through Mimics.", "lantern");
-            B("shadow_hood", "Shadow Hood", H, "hood", "3A3550", 0, 1, 0, 1, 2);
-            B("silver_circlet", "Silver Circlet", H, "circlet", "C8CCD8", 0, 0, 4, 0, 2);
-            B("iron_helm", "Iron Helm", H, "helm", "9AA0A8", 0, 2, 0, 0, 3);
-            B("horned_helm", "Horned Helm", H, "horned", "8A8070", 1, 2, 0, -1, 4);
-            B("bone_mask", "Bone Mask", H, "mask", "E0D6BC", 1, 1, 0, 0, 5);
-            B("great_helm", "Great Helm", H, "helm", "B8BEC8", 0, 3, 3, -1, 6);
-            B("warlord_crown", "Warlord's Crown", H, "crown", "D8A838", 1, 2, 3, 0, 8);
+            for (int t = 0; t < 15; t++)
+            {
+                bool odd = t % 2 == 1, sig = t % 3 == 2;
+                // ---------- light armour (Rogue, Barbarian) ----------
+                string lm = LightMat[t], lc = LightCol[t];
+                T("light_head_" + t, lm + (odd ? " Hood" : " Cap"), H, Weight.Light, t, odd ? "hood" : "cap", lc, 0, 1, 2, 0, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("light_chest_" + t, lm + (odd ? " Vest" : " Jerkin"), C, Weight.Light, t, odd ? "vest" : "tunic", lc, 0, 1, 5, 0, sig ? new[] { Fx("dodge", t) } : new string[0]);
+                T("light_gloves_" + t, lm + " Gloves", G, Weight.Light, t, "gloves", lc, odd ? 1 : 0, odd ? 0 : 1, 0, 0, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("light_boots_" + t, lm + " Boots", F, Weight.Light, t, "boots", lc, 0, 0, odd ? 2 : 0, 1, sig ? new[] { Fx("dodge", t) } : new string[0]);
+                // ---------- heavy armour (Paladin) ----------
+                string hm = HeavyMat[t], hc = HeavyCol[t];
+                T("heavy_head_" + t, hm + (odd ? " Great Helm" : " Helm"), H, Weight.Heavy, t, odd ? "horned" : "helm", hc, 0, 2, 2, 0, sig ? new[] { Fx("thorns", t) } : new string[0]);
+                T("heavy_chest_" + t, hm + (t >= 6 ? " Plate" : " Mail"), C, Weight.Heavy, t, t >= 6 ? "plate" : "mail", hc, 0, 3, 4, -1, sig ? new[] { Fx("tres", t) } : new string[0]);
+                T("heavy_gloves_" + t, hm + " Gauntlets", G, Weight.Heavy, t, "gauntlets", hc, odd ? 1 : 0, 2, 0, 0, sig ? new[] { Fx("thorns", t) } : new string[0]);
+                T("heavy_boots_" + t, hm + " Greaves", F, Weight.Heavy, t, "greaves", hc, 0, 2, odd ? 2 : 0, 0, sig ? new[] { Fx("tres", t) } : new string[0]);
+                // ---------- robes (Cleric, Wizard) ----------
+                string rm = RobeMat[t], rc = RobeCol[t];
+                T("robe_head_" + t, rm + (odd ? " Circlet" : " Hat"), H, Weight.Robe, t, odd ? "circlet" : "hat", rc, 0, 0, 4, 0, sig ? new[] { Fx("heal", t) } : new string[0]);
+                T("robe_chest_" + t, rm + " Robe", C, Weight.Robe, t, "robe", rc, 0, 1, 8, 0, sig ? new[] { Fx("pres", t) } : new string[0]);
+                T("robe_gloves_" + t, rm + " Wraps", G, Weight.Robe, t, "wraps", rc, odd ? 1 : 0, 0, 2, 0, new[] { Fx("heal", t) });
+                T("robe_boots_" + t, rm + " Sandals", F, Weight.Robe, t, "boots", rc, 0, 0, 3, 1, sig ? new[] { Fx("dodge", t) } : new string[0]);
 
-            // ---------- chest ----------
-            B("leather_vest", "Leather Vest", C, "vest", "8A5A34", 0, 1, 5, 0);
-            B("padded_tunic", "Padded Tunic", C, "tunic", "A89070", 0, 0, 8, 0);
-            B("monk_robe", "Monk Robe", C, "robe", "C8A060", 0, 0, 6, 1, 2);
-            B("toadhide_cloak", "Toadhide Cloak", C, "cloak", "5A8A3A", 0, 1, 3, 0, 2, "Immune to poison.", "antivenom");
-            B("chainmail", "Chainmail", C, "mail", "9AA0A8", 0, 3, 0, -1, 2);
-            B("shadow_garb", "Shadow Garb", C, "tunic", "3A3550", 0, 1, 3, 2, 3);
-            B("scale_armor", "Scale Armor", C, "mail", "6A8A7A", 0, 3, 4, -1, 4);
-            B("battle_robe", "Battle Robe", C, "robe", "8A3A3A", 0, 1, 10, 0, 4);
-            B("plate_armor", "Plate Armor", C, "plate", "C0C6D0", 0, 5, 0, -2, 6);
-            B("dragonscale", "Dragonscale Mail", C, "mail", "B04A2A", 0, 4, 8, -1, 8);
+                // ---------- weapons ----------
+                string mm = MetalMat[t], mc = MetalCol[t], wm = WoodMat[t], wc = WoodCol[t];
+                T("dagger_" + t, mm + " Dagger", D, Weight.None, t, "dagger", mc, 1, 0, 0, 1);
+                T("kris_" + t, mm + " Kris", D, Weight.None, t, "kris", mc, 2, 0, 0, 0, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("sword_" + t, mm + " Sword", O, Weight.None, t, "sword1", mc, 2, 0, 0, 0);
+                T("broadsword_" + t, mm + " Broadsword", O, Weight.None, t, "sword1", mc, 3, 0, 0, -1, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("mace_" + t, mm + " Mace", O, Weight.None, t, "mace", mc, 2, 0, 0, 0, Fx("undead", t));
+                T("morningstar_" + t, mm + " Morning Star", O, Weight.None, t, "mace", mc, 3, 0, 0, -1, sig ? new[] { Fx("thorns", t) } : new string[0]);
+                T("hatchet_" + t, mm + " Hatchet", O, Weight.None, t, "axe1", mc, 2, 0, 0, 0, sig ? new[] { Fx("life", t) } : new string[0]);
+                T("waraxe_" + t, mm + " War Axe", O, Weight.None, t, "axe1", mc, 3, 0, 0, -1);
+                T("buckler_" + t, mm + " Buckler", S, Weight.None, t, "buckler", mc, 0, 1, 0, 0, Fx("dodge", t));
+                T("kite_" + t, mm + " Kite Shield", S, Weight.None, t, "kite", mc, 0, 2, 3, 0, sig ? new[] { Fx("thorns", t) } : new string[0]);
+                T("greatsword_" + t, mm + " Greatsword", T2, Weight.None, t, "sword2", mc, 5, 0, 0, -1);
+                T("greataxe_" + t, mm + " Greataxe", T2, Weight.None, t, "axe2", mc, 5, 0, 0, -2, Fx("crit", t));
+                T("maul_" + t, mm + " Maul", T2, Weight.None, t, "maul", mc, 6, 0, 0, -2, sig ? new[] { Fx("undead", t) } : new string[0]);
+                T("staff_" + t, wm + " Staff", ST, Weight.None, t, "staff", wc, 3, 0, 3, 0);
+                T("rod_" + t, wm + " Rod", ST, Weight.None, t, "rod", wc, 4, 0, 0, 0, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("tome_" + t, wm + " Tome", K, Weight.None, t, "book", wc, 2, 0, 2, 0, Fx("undead", t));
+                T("grimoire_" + t, wm + " Grimoire", K, Weight.None, t, "book", wc, 3, 0, 0, 0, sig ? new[] { Fx("crit", t) } : new string[0]);
+                T("icon_" + t, wm + " Icon", Q, Weight.None, t, "icon", wc, 0, 0, 3, 0, Fx("heal", t));
+                T("talisman_" + t, wm + " Talisman", Q, Weight.None, t, "symbol", wc, 0, 1, 1, 0, sig ? new[] { Fx("dodge", t) } : new string[0]);
+            }
 
-            // ---------- gloves ----------
-            B("leather_gloves", "Leather Gloves", G, "gloves", "8A5A34", 0, 1, 0, 0);
-            B("lockpick_gloves", "Lockpick Gloves", G, "gloves", "5A4A3A", 0, 0, 0, 1, 1, "Vault and Relic traps don't trigger.", "lockpick");
-            B("silk_gloves", "Silk Gloves", G, "gloves", "C8C0E0", 0, 0, 0, 1, 2);
-            B("brawler_wraps", "Brawler Wraps", G, "wraps", "C8B090", 1, 0, 0, 0, 2);
-            B("healer_mitts", "Healer's Mitts", G, "gloves", "E8E0D0", 0, 0, 4, 0, 2, null, null, "heal:10");
-            B("thief_gloves", "Thief's Gloves", G, "gloves", "3A3550", 0, 0, 0, 1, 3, null, null, "gold:15");
-            B("iron_gauntlets", "Iron Gauntlets", G, "gauntlets", "9AA0A8", 0, 2, 0, 0, 3);
-            B("spiked_gauntlets", "Spiked Gauntlets", G, "gauntlets", "6A6A70", 1, 1, 0, 0, 3, null, null, "thorns:1");
-            B("assassin_gloves", "Assassin's Gloves", G, "gloves", "2A2A34", 1, 0, 0, 1, 5, null, null, "crit:5");
-            B("warlord_grips", "Warlord's Grips", G, "gauntlets", "D8A838", 2, 1, 0, 0, 7);
+            // ---------- rings: metal tier x gem ----------
+            string[] metals = { "Copper", "Silver", "Gold", "Platinum" };
+            int[] metalTier = { 0, 4, 8, 12 };
+            string[] metalCol = { "C87A40", "C8CCD8", "D8B048", "E0E8F0" };
+            (string gem, string col, string stat)[] gems =
+            {
+                ("Ruby", "D83A4A", "atk"), ("Sapphire", "3A6AD8", "def"), ("Emerald", "3AB86A", "hp"), ("Topaz", "E8B040", "spd"), ("Amethyst", "9A4AD8", "undead"),
+                ("Onyx", "2A2A34", "crit"), ("Opal", "C8E8F0", "dodge"), ("Diamond", "F0F8FF", "def"), ("Pearl", "F0E8E0", "heal"), ("Jade", "4AB880", "gold"),
+            };
+            for (int m = 0; m < 4; m++)
+                foreach (var g in gems)
+                {
+                    int t = metalTier[m];
+                    string id = metals[m].ToLowerInvariant() + "_" + g.gem.ToLowerInvariant() + "_ring";
+                    if (g.stat == "atk" || g.stat == "def" || g.stat == "hp")
+                        T(id, metals[m] + " " + g.gem + " Ring", R, Weight.None, t, "ring", g.col, g.stat == "atk" ? 1 : 0, g.stat == "def" ? 1 : 0, g.stat == "hp" ? 5 : 0, 0, g.gem == "Diamond" ? new[] { Fx("atk", t) } : new string[0]);
+                    else T(id, metals[m] + " " + g.gem + " Ring", R, Weight.None, t, "ring", g.col, 0, 0, 0, g.stat == "spd" ? 1 : 0, g.stat == "spd" ? new string[0] : new[] { Fx(g.stat, t) });
+                }
 
-            // ---------- boots ----------
-            B("worn_boots", "Worn Boots", F, "boots", "8A5A34", 0, 0, 0, 1);
-            B("mud_boots", "Mud Boots", F, "boots", "6A5030", 0, 1, 3, 0);
-            B("feather_boots", "Feather Boots", F, "boots", "E8E0D0", 0, 0, 0, 1, 2, "Pits and Collapsing Bridges never hurt.", "feather");
-            B("travel_boots", "Travel Boots", F, "boots", "7A6A4A", 0, 0, 4, 1, 2);
-            B("iron_greaves", "Iron Greaves", F, "greaves", "9AA0A8", 0, 2, 0, 0, 3);
-            B("quiet_steps", "Quiet Steps", F, "boots", "3A3550", 0, 1, 0, 1, 3, null, null, "dodge:4");
-            B("swift_boots", "Swift Boots", F, "boots", "4A8AC8", 0, 0, 0, 2, 4);
-            B("bone_greaves", "Bone Greaves", F, "greaves", "E0D6BC", 0, 2, 3, 0, 5);
-            B("spurred_boots", "Spurred Boots", F, "boots", "8A3A3A", 1, 0, 0, 1, 6);
-            B("windwalkers", "Windwalkers", F, "boots", "9FD8E8", 0, 0, 0, 3, 8);
+            // ---------- necklaces: metal tier x charm ----------
+            string[] nMetals = { "Copper", "Silver", "Golden" };
+            int[] nTier = { 0, 5, 10 };
+            (string charm, string col, string a, string b)[] charms =
+            {
+                ("Wolf Fang", "E8E0D0", "atk", null), ("Owl Feather", "B8A890", "dodge", null), ("Sun", "F0C040", "undead", null), ("Moon", "C8D8F0", "heal", null),
+                ("Star", "FFF0A0", "crit", null), ("Skull", "E0D6BC", "life", null), ("Heart", "D83A4A", "hp", null), ("Eye", "4AB8E8", "gold", null),
+                ("Serpent", "5A8A3A", "pres", null), ("Lion", "D8A838", "def", "hp"),
+            };
+            for (int m = 0; m < 3; m++)
+                foreach (var c in charms)
+                {
+                    int t = nTier[m];
+                    string id = "neck_" + nMetals[m].ToLowerInvariant() + "_" + c.charm.ToLowerInvariant().Replace(' ', '_');
+                    var ax = new List<string> { Fx(c.a, t) };
+                    if (c.b != null) ax.Add(Fx(c.b, t));
+                    T(id, nMetals[m] + " " + c.charm + " Pendant", N, Weight.None, t, "pendant", c.col, 0, 0, 0, 0, ax.ToArray());
+                }
 
-            // ---------- rings ----------
-            B("copper_ring", "Copper Ring", R, "ring", "C87A40", 1, 0, 0, 0);
-            B("iron_band", "Iron Band", R, "ring", "9AA0A8", 0, 1, 0, 0);
-            B("jade_ring", "Jade Ring", R, "ring", "4AB880", 0, 0, 5, 0);
-            B("quick_ring", "Quicksilver Ring", R, "ring", "C8CCD8", 0, 0, 0, 1, 2);
-            B("lucky_ring", "Lucky Ring", R, "coin_ring", "E8C040", 0, 0, 0, 0, 1, null, null, "gold:25");
+            // ---------- special items (useful rules, not legendary) ----------
+            Sp(B("lockpick_gloves", "Lockpick Gloves", G, "gloves", "5A4A3A", 0, 0, 0, 1, 1, "Vault and Relic traps don't trigger.", "lockpick"), Weight.Light);
+            B("lantern_pendant", "Lantern Pendant", N, "pendant", "FFD86A", 0, 0, 2, 0, 1, "Cancels Darkness. You see through Mimics.", "lantern");
+            B("feather_charm", "Feather Charm", N, "feather", "F0F0FF", 0, 0, 0, 1, 2, "Pits and Collapsing Bridges never hurt.", "feather");
+            B("toadstone_ring", "Toadstone Ring", R, "ring", "5A8A3A", 0, 0, 3, 0, 2, "Immune to poison.", "antivenom");
             B("bloodstone", "Bloodstone", R, "ring", "B02030", 0, 0, 0, 0, 3, "Heal 2 after every won fight.", "bloodstone");
+            B("lucky_ring", "Lucky Ring", R, "coin_ring", "E8C040", 0, 0, 0, 0, 1, null, null, "gold:25");
             B("greedy_ring", "Greedy Ring", R, "coin_ring", "D8A838", 0, 0, -10, 0, 4, null, null, "gold:50");
-            B("ruby_ring", "Ruby Ring", R, "ring", "D83A4A", 2, 0, 0, 0, 5);
-            B("sapphire_ring", "Sapphire Ring", R, "ring", "3A6AD8", 0, 2, 0, 0, 5);
-            B("emerald_ring", "Emerald Ring", R, "ring", "3AB86A", 0, 0, 10, 0, 5);
-            B("onyx_ring", "Onyx Ring", R, "ring", "2A2A34", 1, 0, 0, 1, 7);
-            B("signet", "Royal Signet", R, "ring", "D8A838", 1, 1, 3, 0, 8);
-
-            // ---------- daggers (Rogue) ----------
-            B("rusty_dagger", "Rusty Dagger", D, "dagger", "B08060", 1, 0, 0, 1);
-            B("shiv", "Shiv", D, "dagger", "9AA0A8", 1, 0, 0, 1, 1, null, null, "crit:5");
-            B("dirk", "Dirk", D, "dagger", "B8BEC8", 2, 0, 0, 0, 2);
-            B("stiletto", "Stiletto", D, "dagger", "D0D4DC", 1, 0, 0, 2, 2);
-            B("kris", "Kris", D, "kris", "C8B070", 2, 0, 0, 1, 3);
-            B("parrying_dagger", "Parrying Dagger", D, "dagger", "8A9AB0", 1, 1, 0, 0, 3);
-            B("gilded_dagger", "Gilded Dagger", D, "dagger", "E8C040", 2, 0, 0, 0, 3, null, null, "gold:15");
-            B("serpent_fang", "Serpent Fang", D, "kris", "5A8A3A", 2, 0, 0, 1, 4);
-            B("bone_knife", "Bone Knife", D, "dagger", "E0D6BC", 2, 0, 0, 0, 4, null, null, "undead:20");
-            B("kukri", "Kukri", D, "kris", "A0A6B0", 3, 0, 0, 0, 5);
-            B("quickblade", "Quickblade", D, "dagger", "4A8AC8", 1, 0, 0, 3, 5);
-            B("moon_blade", "Moon Blade", D, "kris", "B0C8F0", 3, 0, 0, 1, 6);
-            B("assassin_blade", "Assassin's Blade", D, "dagger", "2A2A34", 3, 0, 0, 0, 7, null, null, "crit:8");
-            B("shadow_edge", "Shadow Edge", D, "kris", "6A4AB0", 3, 0, 0, 2, 8);
-            B("dragon_tooth", "Dragon Tooth", D, "dagger", "E8E0D0", 4, 0, 0, 1, 9);
-
-            // ---------- two-handed (Barbarian) ----------
-            B("lumber_axe", "Lumber Axe", T, "axe2", "8A6A4A", 4, 0, 0, -2);
-            B("greataxe", "Greataxe", T, "axe2", "A0A6B0", 5, 0, 0, -2);
-            B("spiked_club", "Spiked Club", T, "club", "7A5A3A", 4, 0, 0, -1);
-            B("greatsword", "Greatsword", T, "sword2", "B8BEC8", 5, 0, 0, -1, 2);
-            B("warpick", "War Pick", T, "maul", "8A8A90", 5, 0, 0, -2, 2);
-            B("war_maul", "War Maul", T, "maul", "6A6A70", 6, 0, 0, -3, 3);
-            B("halberd", "Halberd", T, "axe2", "9AA0A8", 5, 1, 0, -1, 3);
-            B("bone_crusher", "Bone Crusher", T, "maul", "E0D6BC", 5, 0, 0, -2, 4, null, null, "undead:25");
-            B("executioner", "Executioner's Axe", T, "axe2", "5A2A2A", 6, 0, 0, -2, 5, null, null, "crit:5");
-            B("berserker_axe", "Berserker Axe", T, "axe2", "B04A2A", 5, 0, 0, -1, 5, null, null, "life:5");
-            B("claymore", "Claymore", T, "sword2", "C8CCD8", 6, 0, 0, -1, 6);
-            B("titan_hammer", "Titan Hammer", T, "maul", "9AA0A8", 7, 0, 0, -3, 7);
-            B("flamberge", "Flamberge", T, "sword2", "D8703A", 7, 0, 0, -1, 8);
-            B("dragon_cleaver", "Dragon Cleaver", T, "axe2", "B02030", 7, 0, 0, -2, 9);
-            B("doom_axe", "Doom Axe", T, "axe2", "3A2A4A", 8, 0, 0, -3, 10);
-
-            // ---------- holy books (Cleric main hand) ----------
-            B("worn_psalter", "Worn Psalter", K, "book", "8A5A34", 2, 0, 0, 0, 1, null, null, "undead:25");
-            B("prayer_book", "Prayer Book", K, "book", "6A3A2A", 2, 0, 3, 0);
-            B("missal", "Missal", K, "book", "3A4A8A", 2, 1, 4, 0, 2);
             B("holy_codex", "Holy Codex", K, "book", "E8E0D0", 3, 0, 0, 0, 3, "Double damage to undead.", "holy");
-            B("litany", "Litany of Mending", K, "book", "4AB880", 3, 0, 0, 0, 3, null, null, "heal:20");
-            B("hymnal", "Hymnal", K, "book", "C8902E", 3, 0, 3, 0, 3);
-            B("book_of_saints", "Book of Saints", K, "book", "D8C890", 3, 1, 0, 0, 4);
-            B("sermon", "Sermon of Swiftness", K, "book", "4A8AC8", 3, 0, 0, 1, 4);
-            B("tome_of_light", "Tome of Light", K, "book", "F0E0A0", 4, 0, 0, 0, 5);
-            B("chronicle", "Chronicle of Martyrs", K, "book", "8A3A3A", 4, 0, 5, 0, 6);
-            B("grimoire_dawn", "Grimoire of Dawn", K, "book", "E8A040", 5, 0, 0, 0, 7);
-            B("wrath_scripture", "Scripture of Wrath", K, "book", "B02030", 6, 0, 0, 0, 9);
-
-            // ---------- relics (Cleric off hand) ----------
-            B("wooden_icon", "Wooden Icon", Q, "icon", "8A6A4A", 0, 0, 3, 0);
-            B("holy_symbol", "Holy Symbol", Q, "symbol", "D8C890", 0, 1, 2, 0);
-            B("censer", "Censer", Q, "censer", "9A8A6A", 1, 0, 2, 0, 2);
-            B("prayer_beads", "Prayer Beads", Q, "beads", "8A3A3A", 0, 0, 3, 1, 2);
-            B("reliquary", "Reliquary", Q, "reliquary", "D8A838", 0, 2, 0, 0, 3);
-            B("chalice", "Blessed Chalice", Q, "chalice", "E8C040", 0, 0, 6, 0, 3, null, null, "heal:15");
-            B("saints_bone", "Saint's Bone", Q, "bone", "E0D6BC", 1, 0, 0, 0, 4, null, null, "undead:20");
-            B("sun_disc", "Sun Disc", Q, "symbol", "F0C040", 2, 0, 0, 0, 5);
-            B("angel_feather", "Angel Feather", Q, "feather", "F0F0FF", 0, 0, 0, 1, 5, null, null, "dodge:5");
-            B("crystal_orb", "Crystal Orb", Q, "orb", "8FD8FF", 1, 1, 4, 0, 6);
-            B("ark_fragment", "Ark Fragment", Q, "reliquary", "C8A060", 0, 2, 6, 0, 7);
-            B("halo_shard", "Halo Shard", Q, "symbol", "FFF0A0", 2, 1, 0, 0, 8);
 
             // ---------- legendaries ----------
             L(B("vampire_fang", "Vampire Fang", R, "fang", "E8E0D0", 0, 0, 0, 0, 1, "Heal 25% of the damage you deal.", null, "life:25"), "gear:vampire_fang");
             L(B("warden_crown", "Crown of the Warden", H, "crown", "E0D6BC", 0, 4, 0, 0, 1, "A skeleton ally fights beside you (2 damage a round).", "ally"), "gear:warden_crown");
             L(B("vipers_kiss", "Viper's Kiss", D, "kris", "6ACF3A", 3, 0, 0, 2, 3, "Poisoned edge: +2 damage on every hit.", "venom"));
-            L(B("earthsplitter", "Earthsplitter", T, "maul", "B08A4A", 7, 0, 0, -2, 3, "Your first hit in each fight does triple damage.", "firstblow"));
+            L(B("twinfang", "Twinfang", D, "dagger", "C8E0F0", 3, 0, 0, 2, 3, null, null, "crit:15"));
+            L(B("earthsplitter", "Earthsplitter", T2, "maul", "B08A4A", 7, 0, 0, -2, 3, "Your first hit in each fight does triple damage.", "firstblow"));
+            L(B("bloodthirster", "Bloodthirster", T2, "axe2", "B02030", 7, 0, 0, -1, 3, null, null, "life:20"));
+            L(B("oathkeeper", "Oathkeeper", O, "sword1", "F0E8B0", 4, 1, 0, 0, 3, "Heal 3 every time you slay a foe.", "killheal"));
+            L(B("skullsplitter", "Skullsplitter", O, "axe1", "8A3A2A", 5, 0, 0, 0, 3, "Your first hit in each fight does triple damage.", "firstblow"));
+            L(B("dawnhammer", "Dawnhammer", O, "mace", "FFD870", 4, 0, 0, 0, 3, "Double damage to undead.", "holy"));
+            L(B("aegis_dawn", "Aegis of Dawn", S, "kite", "FFE8A0", 0, 4, 6, 0, 3, null, null, "thorns:5", "dodge:6"));
+            L(B("staff_storms", "Staff of Storms", ST, "staff", "6AB8FF", 6, 0, 0, 0, 3, "Every hit also strikes the next foe for half damage.", "chain"));
             L(B("tome_of_dawn", "Tome of Dawn", K, "book", "FFD870", 4, 0, 0, 0, 3, "Heal 4 at the start of every fight.", "dawn"));
+            L(B("void_grimoire", "Grimoire of the Void", K, "book", "5A2A7A", 4, 0, 0, 0, 3, null, null, "crit:15", "life:10"));
             L(B("phoenix_feather", "Phoenix Feather", Q, "feather", "FF7A2A", 0, 0, 6, 0, 3, "Once per run, rise again with 30% HP.", "phoenix"));
+            L(B("archmage_focus", "Archmage's Focus", Q, "orb", "8FD8FF", 0, 0, 4, 0, 3, "Your Mana Shield is twice as strong.", "bigshield"));
             L(B("sevenleague", "Seven-League Boots", F, "boots", "9F7AE8", 0, 0, 0, 3, 3, null, null, "dodge:12"));
             L(B("rage_gauntlets", "Gauntlets of Rage", G, "gauntlets", "D83A2A", 2, 0, 0, 0, 3, "+1 ATK for every round a fight lasts.", "rage"));
-            L(B("dragonheart", "Dragonheart Plate", C, "plate", "B02030", 0, 4, 12, -1, 3, null, null, "tres:50"));
+            Sp(L2(B("dragonheart", "Dragonheart Plate", C, "plate", "B02030", 0, 4, 12, -1, 3, null, null, "tres:50")), Weight.Heavy);
+            Sp(L2(B("crown_thorns", "Crown of Thorns", H, "helm", "6A8A4A", 0, 3, 0, 0, 3, null, null, "thorns:6")), Weight.Heavy);
+            Sp(L2(B("shadowcloak", "Shadowcloak", C, "cloak", "2A2A34", 0, 1, 4, 1, 3, null, null, "dodge:15")), Weight.Light);
+            Sp(L2(B("robe_stars", "Robe of Stars", C, "robe", "3A4AC8", 0, 1, 15, 0, 3, null, null, "heal:30")), Weight.Robe);
+            L(B("heart_mountain", "Heart of the Mountain", N, "pendant", "8A6A4A", 0, 0, 20, 0, 3));
+            L(B("eye_truth", "Eye of Truth", N, "pendant", "4AE8E8", 0, 0, 0, 0, 3, "Cancels Darkness. You see through Mimics.", "lantern", "crit:10"));
+            L(B("ring_ages", "Ring of Ages", R, "ring", "FFF0A0", 2, 2, 10, 1, 3));
 
-            // ---------- sets ----------
-            Set("warden", "Bone Warden", "+3 DEF", "A skeleton ally fights beside you",
-                B("warden_helm", "Warden's Helm", H, "horned", "E0D6BC", 0, 2, 3, 0, 4),
-                B("warden_plate", "Warden's Plate", C, "plate", "E0D6BC", 0, 3, 5, -1, 4),
-                B("warden_grips", "Warden's Grips", G, "gauntlets", "E0D6BC", 1, 1, 0, 0, 4),
-                B("warden_greaves", "Warden's Greaves", F, "greaves", "E0D6BC", 0, 1, 0, 1, 4));
-            Set("lich", "Lich Lord", "+10% lifesteal", "Drain 2 HP from every foe each round",
-                B("lich_hood", "Lich Hood", H, "hood", "7A4AC8", 1, 0, 3, 0, 4),
-                B("lich_shroud", "Shroud of the Lich", C, "robe", "7A4AC8", 0, 2, 6, 0, 4),
-                B("soul_ring", "Soul Ring", R, "ring", "9F7AE8", 1, 0, 0, 0, 4, null, null, "life:5"),
-                B("grave_walkers", "Grave Walkers", F, "boots", "7A4AC8", 0, 0, 0, 1, 4, null, null, "dodge:5"));
+            // ---------- class sets (dropped by the Bone Warden and deep relic altars) ----------
+            ClassSet("nightstalker", "Nightstalker", Weight.Light, "2A2A40", "+10% crit", "+15% dodge", "hood", "vest", "gloves", "boots");
+            ClassSet("bloodfury", "Bloodfury", Weight.Light, "8A2A2A", "+10% lifesteal", "Bloodrage is always on", "cap", "tunic", "wraps", "boots");
+            ClassSet("templar", "Templar", Weight.Heavy, "F0E8D0", "+3 DEF", "The shield blocks the first two hits", "helm", "plate", "gauntlets", "greaves");
+            ClassSet("saint", "Saint's Vestments", Weight.Robe, "F8F0D8", "+20% healing", "Blessing heals 30%", "circlet", "robe", "wraps", "boots");
+            ClassSet("archmage", "Archmage's Regalia", Weight.Robe, "4A3AC8", "Mana Shield +50%", "Every 3rd round, an arcane blast hits every foe", "hat", "robe", "wraps", "boots");
+        }
+
+        static ItemBase Sp(ItemBase b, Weight w) { b.weight = w; return b; }
+        static ItemBase L2(ItemBase b) { b.legendary = true; return b; }
+
+        static void ClassSet(string id, string name, Weight w, string col, string two, string four, string ih, string ic, string ig, string ib)
+        {
+            var pieces = new[]
+            {
+                Sp(B(id + "_head", name + " Helm", ItemSlot.Head, ih, col, 0, 2, 4, 0, 4), w),
+                Sp(B(id + "_chest", name + " Chest", ItemSlot.Chest, ic, col, 0, 3, 8, 0, 4), w),
+                Sp(B(id + "_gloves", name + " Gloves", ItemSlot.Gloves, ig, col, 1, 1, 0, 0, 4), w),
+                Sp(B(id + "_boots", name + " Boots", ItemSlot.Boots, ib, col, 0, 1, 3, 1, 4), w),
+            };
+            if (w == Weight.Robe) { pieces[0].name = name.Split(' ')[0] + " Hood"; pieces[1].name = name.Split(' ')[0] + " Robe"; pieces[2].name = name.Split(' ')[0] + " Wraps"; pieces[3].name = name.Split(' ')[0] + " Slippers"; }
+            else if (w == Weight.Light) { pieces[1].name = name + " Jerkin"; pieces[0].name = name + " Hood"; }
+            else { pieces[1].name = name + " Plate"; pieces[2].name = name + " Gauntlets"; pieces[3].name = name + " Greaves"; }
+            Set(id, name, two, four, pieces);
+        }
+
+        /// <summary>The set a hero hunts for.</summary>
+        public static string SetFor(string hero)
+        {
+            switch (hero)
+            {
+                case "barbarian": return "bloodfury";
+                case "paladin": return "templar";
+                case "cleric": return "saint";
+                case "wizard": return "archmage";
+            }
+            return "nightstalker";
+        }
+
+        /// <summary>The armour weight a hero can wear.</summary>
+        public static Weight WeightFor(string hero)
+        {
+            switch (hero)
+            {
+                case "paladin": return Weight.Heavy;
+                case "cleric": case "wizard": return Weight.Robe;
+            }
+            return Weight.Light;
+        }
+
+        /// <summary>Starting gear by class: the tier-0 pieces.</summary>
+        public static string[] StartGear(string hero)
+        {
+            var g = new string[9];
+            switch (hero)
+            {
+                case "rogue": g[(int)EqSlot.Gloves] = "lockpick_gloves"; g[(int)EqSlot.Main] = "dagger_0"; g[(int)EqSlot.Off] = "dagger_0"; break;
+                case "barbarian": g[(int)EqSlot.Main] = "greataxe_0"; g[(int)EqSlot.Chest] = "light_chest_0"; break;
+                case "paladin": g[(int)EqSlot.Main] = "sword_0"; g[(int)EqSlot.Off] = "buckler_0"; g[(int)EqSlot.Chest] = "heavy_chest_0"; break;
+                case "cleric": g[(int)EqSlot.Main] = "tome_0"; g[(int)EqSlot.Off] = "icon_0"; g[(int)EqSlot.Chest] = "robe_chest_0"; break;
+                case "wizard": g[(int)EqSlot.Main] = "staff_0"; g[(int)EqSlot.Chest] = "robe_chest_0"; g[(int)EqSlot.Head] = "robe_head_0"; break;
+            }
+            return g;
         }
 
         static void Set(string id, string name, string two, string four, params ItemBase[] pieces)
@@ -297,22 +378,28 @@ namespace DungeonDraft
         }
 
         // ---------------------------------------------------------------- who can use what
-        /// <summary>The class an item belongs to, or null if any hero can wear it.</summary>
-        public static string ClassOf(ItemSlot s)
+        /// <summary>Can this hero use this item at all? (weapon type by class, armour by weight)</summary>
+        public static bool CanUse(ItemBase b, string hero)
         {
-            switch (s)
+            switch (b.slot)
             {
-                case ItemSlot.Dagger: return "rogue";
-                case ItemSlot.TwoHand: return "barbarian";
-                case ItemSlot.Book: case ItemSlot.Relic: return "cleric";
+                case ItemSlot.Head: case ItemSlot.Chest: case ItemSlot.Gloves: case ItemSlot.Boots:
+                    return b.weight == Weight.None || b.weight == WeightFor(hero);
+                case ItemSlot.Ring: case ItemSlot.Necklace: return true;
+                case ItemSlot.Dagger: return hero == "rogue";
+                case ItemSlot.TwoHand: return hero == "barbarian";
+                case ItemSlot.OneHand: return hero == "barbarian" || hero == "paladin";
+                case ItemSlot.Shield: return hero == "paladin";
+                case ItemSlot.Staff: return hero == "wizard";
+                case ItemSlot.Book: case ItemSlot.Relic: return hero == "cleric" || hero == "wizard";
             }
-            return null;
+            return false;
         }
 
-        public static bool CanUse(ItemBase b, string hero) { var c = ClassOf(b.slot); return c == null || c == hero; }
+        public static bool TwoHanded(ItemBase b) => b != null && (b.slot == ItemSlot.TwoHand || b.slot == ItemSlot.Staff);
 
         /// <summary>Equipment slots this item can go in, for this hero.</summary>
-        public static EqSlot[] SlotsFor(ItemBase b)
+        public static EqSlot[] SlotsFor(ItemBase b, string hero = null)
         {
             switch (b.slot)
             {
@@ -320,25 +407,19 @@ namespace DungeonDraft
                 case ItemSlot.Chest: return new[] { EqSlot.Chest };
                 case ItemSlot.Gloves: return new[] { EqSlot.Gloves };
                 case ItemSlot.Boots: return new[] { EqSlot.Boots };
+                case ItemSlot.Necklace: return new[] { EqSlot.Neck };
                 case ItemSlot.Ring: return new[] { EqSlot.Ring1, EqSlot.Ring2 };
                 case ItemSlot.Dagger: return new[] { EqSlot.Main, EqSlot.Off };
-                case ItemSlot.TwoHand: case ItemSlot.Book: return new[] { EqSlot.Main };
-                case ItemSlot.Relic: return new[] { EqSlot.Off };
+                case ItemSlot.OneHand: return hero == "barbarian" ? new[] { EqSlot.Main, EqSlot.Off } : new[] { EqSlot.Main };
+                case ItemSlot.TwoHand: case ItemSlot.Staff: case ItemSlot.Book: return new[] { EqSlot.Main };
+                case ItemSlot.Relic: case ItemSlot.Shield: return new[] { EqSlot.Off };
             }
             return new EqSlot[0];
         }
 
-        /// <summary>What goes in each hand for this hero (null = slot not used).</summary>
-        public static string HandLabel(string hero, EqSlot s)
-        {
-            if (s == EqSlot.Main) return hero == "barbarian" ? "Two-hander" : hero == "cleric" ? "Holy book" : "Dagger";
-            if (s == EqSlot.Off) return hero == "barbarian" ? null : hero == "cleric" ? "Relic" : "Dagger";
-            return null;
-        }
-
         public static string SlotName(EqSlot s)
         {
-            switch (s) { case EqSlot.Ring1: case EqSlot.Ring2: return "Ring"; case EqSlot.Main: return "Main hand"; case EqSlot.Off: return "Off hand"; }
+            switch (s) { case EqSlot.Ring1: case EqSlot.Ring2: return "Ring"; case EqSlot.Main: return "Main hand"; case EqSlot.Off: return "Off hand"; case EqSlot.Neck: return "Necklace"; }
             return s.ToString();
         }
 
@@ -370,8 +451,8 @@ namespace DungeonDraft
             {
                 switch (b.slot)
                 {
-                    case ItemSlot.Dagger: case ItemSlot.TwoHand: case ItemSlot.Book: case ItemSlot.Gloves: s.atk += it.up; break;
-                    case ItemSlot.Head: case ItemSlot.Chest: case ItemSlot.Boots: s.def += it.up; break;
+                    case ItemSlot.Dagger: case ItemSlot.TwoHand: case ItemSlot.Book: case ItemSlot.Gloves: case ItemSlot.OneHand: case ItemSlot.Staff: s.atk += it.up; break;
+                    case ItemSlot.Head: case ItemSlot.Chest: case ItemSlot.Boots: case ItemSlot.Shield: s.def += it.up; break;
                     default: s.hp += it.up * 3; break;
                 }
             }
@@ -396,6 +477,10 @@ namespace DungeonDraft
             { ItemSlot.TwoHand, new[] { "atk", "atk", "crit", "life", "thorns", "undead" } },
             { ItemSlot.Book, new[] { "atk", "undead", "undead", "heal", "crit", "hp" } },
             { ItemSlot.Relic, new[] { "hp", "def", "heal", "heal", "dodge", "thorns", "pres", "tres" } },
+            { ItemSlot.Necklace, new[] { "atk", "def", "hp", "crit", "dodge", "life", "gold", "undead", "heal" } },
+            { ItemSlot.OneHand, new[] { "atk", "atk", "crit", "life", "undead", "thorns" } },
+            { ItemSlot.Shield, new[] { "def", "hp", "hp", "dodge", "thorns", "tres", "pres" } },
+            { ItemSlot.Staff, new[] { "atk", "atk", "crit", "heal", "hp", "undead" } },
         };
 
         public static int AffixValue(string k, int lv, System.Random rng)
@@ -482,6 +567,8 @@ namespace DungeonDraft
         }
 
         /// <summary>A piece of the given set the hero doesn't have yet (or any piece).</summary>
+        public static Item RollSet(RunState run, System.Random rng) => RollSet(run, SetFor(run.hero), rng);
+
         public static Item RollSet(RunState run, string setId, System.Random rng)
         {
             var set = Sets[setId];
@@ -512,6 +599,19 @@ namespace DungeonDraft
             }
             if (it.up > 0) n += " +" + it.up;
             return n;
+        }
+
+        public static string KindName(ItemBase b)
+        {
+            switch (b.slot)
+            {
+                case ItemSlot.TwoHand: return "two-handed weapon";
+                case ItemSlot.OneHand: return "one-handed weapon";
+                case ItemSlot.Staff: return "two-handed staff";
+                case ItemSlot.Head: case ItemSlot.Chest: case ItemSlot.Gloves: case ItemSlot.Boots:
+                    return (b.weight == Weight.None ? "" : b.weight == Weight.Robe ? "robe " : b.weight.ToString().ToLowerInvariant() + " ") + b.slot.ToString().ToLowerInvariant();
+            }
+            return b.slot.ToString().ToLowerInvariant();
         }
 
         public static string RarityName(Rarity r) => r == Rarity.Set ? "Set" : r.ToString();

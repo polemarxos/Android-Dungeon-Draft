@@ -308,6 +308,26 @@ namespace DungeonDraft
                         case CardType.Curse: return -2f;
                     }
                     break;
+                case Personality.Righteous:
+                    switch (t)
+                    {
+                        case CardType.Monster: return (c.mon != null && c.mon.undead ? 5f : 2f) + c.cost * 0.5f;
+                        case CardType.Support: return 1.5f;
+                        case CardType.Treasure: return 1f;
+                        case CardType.Trap: return -4f;
+                        case CardType.Curse: return -1f;
+                    }
+                    break;
+                case Personality.Curious:
+                    switch (t)
+                    {
+                        case CardType.Support: return c.id == "library" ? 6f : 2.5f;
+                        case CardType.Treasure: return 2.5f;
+                        case CardType.Monster: return 1f;
+                        case CardType.Trap: return 0.5f;
+                        case CardType.Curse: return 0.5f;
+                    }
+                    break;
                 case Personality.Reckless:
                     switch (t)
                     {

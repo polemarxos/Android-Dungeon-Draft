@@ -36,7 +36,60 @@ namespace DungeonDraft
         static Item Mk(string id, Rarity r, int lv) => Items.Make(Items.Base(id), r, lv, new System.Random(id.Length * 31 + lv));
 
         /// <summary>Puts an item straight into a slot (for staged screenshots; skips class checks for the hero the scene sets).</summary>
-        void Wear(EqSlot s, Item it) { run.Fix(); if (Items.CanUse(it.B, run.hero)) run.eq[(int)s] = it; }
+        void Wear(EqSlot s, Item it)
+        {
+            run.Fix();
+            if (it.B == null || !Items.CanUse(it.B, run.hero)) return;
+            if (System.Array.IndexOf(Items.SlotsFor(it.B, run.hero), s) < 0) s = Items.SlotsFor(it.B, run.hero)[0];
+            run.eq[(int)s] = it;
+            if (Items.TwoHanded(it.B)) run.eq[(int)EqSlot.Off] = new Item();
+        }
+
+        /// <summary>Dresses the hero in random gear for every slot (for the class showcase shots).</summary>
+        void GearUp(System.Random rng, int lv, bool dual = false)
+        {
+            run.Fix();
+            foreach (EqSlot slot in System.Enum.GetValues(typeof(EqSlot)))
+            {
+                var pool = new List<ItemBase>();
+                foreach (var b in Items.List)
+                {
+                    if (!Items.CanUse(b, run.hero) || System.Array.IndexOf(Items.SlotsFor(b, run.hero), slot) < 0) continue;
+                    if (slot == EqSlot.Main && run.hero == "barbarian" && Items.TwoHanded(b) == dual) continue;
+                    if (slot == EqSlot.Main && run.hero == "wizard" && !Items.TwoHanded(b) && rng.Next(2) == 0) continue;
+                    pool.Add(b);
+                }
+                if (pool.Count == 0) continue;
+                if (slot == EqSlot.Off && run.Worn(EqSlot.Main) != null && Items.TwoHanded(run.Worn(EqSlot.Main).B)) continue;
+                var pick = pool[rng.Next(pool.Count)];
+                run.eq[(int)slot] = Items.Make(pick, (Rarity)rng.Next(1, 5), lv, rng);
+            }
+            run.ClampHp();
+        }
+
+        IEnumerator ClassShots()
+        {
+            var rng = new System.Random(5);
+            foreach (var h in Db.Heroes)
+            {
+                foreach (bool dual in h.id == "barbarian" ? new[] { false, true } : new[] { false })
+                {
+                    run = RunState.New(h, meta, 40 + h.id.Length);
+                    run.floor = 6;
+                    GearUp(rng, 8, dual);
+                    run.hp = run.MaxHp;
+                    run.MakeShop(meta);
+                    for (int i = 0; i < 3; i++) run.bag.Add(Items.Roll(run, meta, rng, 1, 4));
+                    EnterCamp(true);
+                    RefreshHeroLook();
+                    yield return Shot("class_" + h.id + (dual ? "_dual" : ""), 1.2f);
+                    gearPopSlot = (int)EqSlot.Main;
+                    yield return Shot("class_" + h.id + (dual ? "_dual" : "") + "_card", 0.6f);
+                    gearPopSlot = -1;
+                }
+            }
+        }
+
 
         IEnumerator Shot(string name, float wait = 0.6f)
         {
@@ -144,9 +197,9 @@ namespace DungeonDraft
             if (scr == Scr.Reward && rewardStep == 0 && run.offer.Count > 0) RewardPicked(run.offer[0]);
             if (scr == Scr.Reward) { yield return Shot("perk"); if (run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]); }
             run.gold += 80;
-            run.bag.Add(Mk("chainmail", Rarity.Rare, 3));
+            run.bag.Add(Mk("light_chest_4", Rarity.Rare, 3));
             run.bag.Add(Mk("bloodstone", Rarity.Magic, 3));
-            run.bag.Add(Mk("shadow_hood", Rarity.Epic, 4));
+            run.bag.Add(Mk("light_head_8", Rarity.Epic, 4));
             yield return Shot("camp", 1.0f);
             gearPopPack = 0;
             yield return Shot("camp_gear");
@@ -182,6 +235,7 @@ namespace DungeonDraft
 
             yield return StoreShots();
             yield return ExtraShots();
+            yield return ClassShots();
             yield return Soak(6);
 
             WriteReport();
@@ -224,11 +278,11 @@ namespace DungeonDraft
             run.hero = "cleric";
             run.Fix();
             Wear(EqSlot.Main, Mk("tome_of_dawn", Rarity.Legendary, 6)); Wear(EqSlot.Off, Mk("phoenix_feather", Rarity.Legendary, 6));
-            Wear(EqSlot.Head, Mk("warden_helm", Rarity.Set, 5)); Wear(EqSlot.Chest, Mk("warden_plate", Rarity.Set, 5));
-            Wear(EqSlot.Gloves, Mk("healer_mitts", Rarity.Rare, 5)); Wear(EqSlot.Boots, Mk("feather_boots", Rarity.Magic, 4));
-            Wear(EqSlot.Ring1, Mk("vampire_fang", Rarity.Legendary, 6)); Wear(EqSlot.Ring2, Mk("ruby_ring", Rarity.Epic, 6));
+            Wear(EqSlot.Head, Mk("saint_head", Rarity.Set, 5)); Wear(EqSlot.Chest, Mk("saint_chest", Rarity.Set, 5));
+            Wear(EqSlot.Gloves, Mk("robe_gloves_5", Rarity.Rare, 5)); Wear(EqSlot.Boots, Mk("light_boots_5", Rarity.Magic, 4));
+            Wear(EqSlot.Ring1, Mk("vampire_fang", Rarity.Legendary, 6)); Wear(EqSlot.Ring2, Mk("silver_ruby_ring", Rarity.Epic, 6));
             run.bag.Clear();
-            run.bag.AddRange(new[] { Mk("holy_codex", Rarity.Rare, 5), Mk("toadhide_cloak", Rarity.Magic, 4), Mk("greedy_ring", Rarity.Epic, 6), Mk("warden_greaves", Rarity.Set, 5) });
+            run.bag.AddRange(new[] { Mk("holy_codex", Rarity.Rare, 5), Mk("toadstone_ring", Rarity.Magic, 4), Mk("greedy_ring", Rarity.Epic, 6), Mk("saint_boots", Rarity.Set, 5) });
             run.hp = run.MaxHp / 2; run.gold = 60; run.shards = 14;
             yield return Shot("camp_legendary");
             gearPopSlot = 2;
@@ -266,8 +320,8 @@ namespace DungeonDraft
             run = RunState.New(Db.Heroes[2], meta, 99);
             run.floor = 10;
             run.baseMaxHp = 120; run.hp = 120; run.baseAtk = 14; run.baseDef = 5; run.level = 8;
-            Wear(EqSlot.Main, Mk("claymore", Rarity.Epic, 9)); Wear(EqSlot.Chest, Mk("scale_armor", Rarity.Rare, 8)); Wear(EqSlot.Ring1, Mk("bloodstone", Rarity.Magic, 7));
-            Wear(EqSlot.Head, Mk("horned_helm", Rarity.Rare, 8));
+            Wear(EqSlot.Main, Mk("greatsword_9", Rarity.Epic, 9)); Wear(EqSlot.Chest, Mk("light_chest_8", Rarity.Rare, 8)); Wear(EqSlot.Ring1, Mk("bloodstone", Rarity.Magic, 7));
+            Wear(EqSlot.Head, Mk("light_head_9", Rarity.Rare, 8));
             BeginFloor(true);
             yield return Shot("lich_floor", 1.5f);
             AutoBuild();
@@ -419,7 +473,7 @@ namespace DungeonDraft
             {
                 var it = run.eq[i];
                 if (it.Empty) continue;
-                if (System.Array.IndexOf(Items.SlotsFor(it.B), (EqSlot)i) < 0) Fail(where + ": " + it.b + " in wrong slot " + (EqSlot)i);
+                if (System.Array.IndexOf(Items.SlotsFor(it.B, run.hero), (EqSlot)i) < 0) Fail(where + ": " + it.b + " in wrong slot " + (EqSlot)i);
                 if (!Items.CanUse(it.B, run.hero)) Fail(where + ": " + run.hero + " can't use " + it.b);
                 if (it.up < 0 || it.up > Items.MaxUpgrade) Fail(where + ": upgrade " + it.up);
             }
@@ -476,7 +530,7 @@ namespace DungeonDraft
             run.floor = 10;
             run.baseMaxHp = 90; run.hp = 78; run.baseAtk = 9; run.baseDef = 3; run.level = 7; run.gold = 140;
             Wear(EqSlot.Main, Mk("holy_codex", Rarity.Rare, 8)); Wear(EqSlot.Head, Mk("warden_crown", Rarity.Legendary, 8)); Wear(EqSlot.Ring1, Mk("bloodstone", Rarity.Magic, 8));
-            Wear(EqSlot.Chest, Mk("lich_shroud", Rarity.Set, 8)); Wear(EqSlot.Off, Mk("crystal_orb", Rarity.Epic, 8));
+            Wear(EqSlot.Chest, Mk("saint_chest", Rarity.Set, 8)); Wear(EqSlot.Off, Mk("icon_8", Rarity.Epic, 8));
             BeginFloor(true);
             run.hand.Clear();
             run.hand.AddRange(new[] { "campfire", "shrine", "wraith_gate", "fountain" });
@@ -504,10 +558,10 @@ namespace DungeonDraft
             if (scr == Scr.Reward && rewardStep == 0 && run.offer.Count > 0) RewardPicked(run.offer[0]);
             while (scr == Scr.Reward && run.perkOffer.Count > 0) PerkPicked(run.perkOffer[0]);
             run.Fix();
-            Wear(EqSlot.Head, Mk("lantern_hood", Rarity.Magic, 4)); Wear(EqSlot.Chest, Mk("chainmail", Rarity.Rare, 4)); Wear(EqSlot.Boots, Mk("swift_boots", Rarity.Epic, 5));
-            Wear(EqSlot.Ring1, Mk("ruby_ring", Rarity.Rare, 5)); Wear(EqSlot.Gloves, Mk("assassin_gloves", Rarity.Magic, 5));
+            Wear(EqSlot.Head, Mk("light_head_5", Rarity.Magic, 4)); Wear(EqSlot.Chest, Mk("light_chest_4", Rarity.Rare, 4)); Wear(EqSlot.Boots, Mk("light_boots_7", Rarity.Epic, 5));
+            Wear(EqSlot.Ring1, Mk("silver_ruby_ring", Rarity.Rare, 5)); Wear(EqSlot.Gloves, Mk("light_gloves_7", Rarity.Magic, 5));
             run.bag.Clear();
-            run.bag.AddRange(new[] { Mk("vampire_fang", Rarity.Legendary, 5), Mk("toadhide_cloak", Rarity.Rare, 4), Mk("warden_helm", Rarity.Set, 5) });
+            run.bag.AddRange(new[] { Mk("vampire_fang", Rarity.Legendary, 5), Mk("toadstone_ring", Rarity.Rare, 4), Mk("saint_head", Rarity.Set, 5) });
             run.gold = 85; run.hp = Mathf.Max(1, run.MaxHp - 9);
             if (scr == Scr.Camp) yield return StoreShot(5, 1.0f);
         }

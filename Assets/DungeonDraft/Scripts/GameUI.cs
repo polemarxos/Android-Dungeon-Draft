@@ -633,12 +633,22 @@ namespace DungeonDraft
 
         string EmptyIcon(EqSlot s)
         {
-            if (s == EqSlot.Main) return run.hero == "barbarian" ? "slot_two" : run.hero == "cleric" ? "slot_book" : "slot_dagger";
-            if (s == EqSlot.Off) return run.hero == "barbarian" ? "slot_none" : run.hero == "cleric" ? "slot_relic" : "slot_dagger";
+            switch (s)
+            {
+                case EqSlot.Main:
+                    switch (run.hero) { case "barbarian": return "slot_two"; case "cleric": return "slot_book"; case "wizard": return "slot_staff"; case "paladin": return "slot_sword"; }
+                    return "slot_dagger";
+                case EqSlot.Off:
+                    if (!SlotUsed(s)) return "slot_none";
+                    switch (run.hero) { case "barbarian": return "slot_sword"; case "cleric": case "wizard": return "slot_relic"; case "paladin": return "slot_shield"; }
+                    return "slot_dagger";
+                case EqSlot.Neck: return "slot_neck";
+            }
             return "slot_" + s;
         }
 
-        bool SlotUsed(EqSlot s) => !(s == EqSlot.Off && run.hero == "barbarian");
+        /// <summary>The off hand is taken while a two-hander or staff is held.</summary>
+        bool SlotUsed(EqSlot s) => !(s == EqSlot.Off && run.Worn(EqSlot.Main) != null && Items.TwoHanded(run.Worn(EqSlot.Main).B));
 
         void DrawCamp()
         {
@@ -667,7 +677,7 @@ namespace DungeonDraft
             Rect Cell(int col, int row) => new Rect(gx + col * (tw + g), y + row * (t + g), tw, t);
             var at = new Dictionary<EqSlot, Rect>
             {
-                { EqSlot.Head, Cell(1, 0) }, { EqSlot.Chest, Cell(2, 0) },
+                { EqSlot.Neck, Cell(0, 0) }, { EqSlot.Head, Cell(1, 0) }, { EqSlot.Chest, Cell(2, 0) },
                 { EqSlot.Main, Cell(0, 1) }, { EqSlot.Off, Cell(3, 1) },
                 { EqSlot.Gloves, Cell(0, 2) }, { EqSlot.Boots, Cell(3, 2) },
                 { EqSlot.Ring1, Cell(1, 3) }, { EqSlot.Ring2, Cell(2, 3) },
@@ -682,7 +692,7 @@ namespace DungeonDraft
             Rect info = new Rect(Cell(1, 1).x, Cell(1, 1).y, tw * 2f + g, t * 2f + g);
             RR(info, new Color(0.08f, 0.07f, 0.1f, 0.9f), 1.6f);
             HeroStatsBox(info);
-            SetNotes(Cell(0, 0), Cell(3, 0), Cell(0, 3), Cell(3, 3));
+            SetNotes(Cell(3, 0), Cell(0, 3), Cell(3, 3));
             y += 4f * t + 3f * g + 2f * U;
 
             // ---- backpack ----
@@ -863,7 +873,7 @@ namespace DungeonDraft
             y += ts + 1.5f * U;
             Txt(new Rect(m.x + 2f * U, y, m.width - 4f * U, 5f * U), Items.Name(it).ToUpperInvariant(), 3.5f, rc, TextAnchor.MiddleCenter, fTitle, true);
             y += 5.5f * U;
-            string kind = b.slot == ItemSlot.TwoHand ? "two-handed weapon" : b.slot.ToString().ToLowerInvariant();
+            string kind = Items.KindName(b);
             Txt(new Rect(m.x, y, m.width, 3.8f * U), Items.RarityName(it.R) + " " + kind + "  ·  item level " + it.lv, 2.5f, Dim, TextAnchor.MiddleCenter, fBold, false);
             y += 4.6f * U;
             if (!run.CanWear(it)) { Txt(new Rect(m.x, y, m.width, 3.8f * U), "Your hero can't use this", 2.6f, Pal.H("FF8A7A"), TextAnchor.MiddleCenter, fBold, false); y += 4.4f * U; }
@@ -961,7 +971,7 @@ namespace DungeonDraft
             Rect L2 = new Rect(m.x + 3f * U, by2, half, 8f * U), R2 = new Rect(m.x + 4f * U + half, by2, half, 8f * U);
             if (inBag)
             {
-                var slots = Items.SlotsFor(it.B);
+                var slots = Items.SlotsFor(it.B, run.hero);
                 bool can = run.CanWear(it);
                 if (slots.Length == 2 && run.Worn(slots[0]) != null && run.Worn(slots[1]) != null)
                 {
@@ -969,7 +979,13 @@ namespace DungeonDraft
                     if (Button(L1, n0, Btn.Primary, can, 2.9f)) { run.Equip(gearPopPack, slots[0]); Equipped(); }
                     if (Button(R1, n1, Btn.Primary, can, 2.9f)) { run.Equip(gearPopPack, slots[1]); Equipped(); }
                 }
-                else if (Button(new Rect(L1.x, L1.y, m.width - 6f * U, L1.height), "Equip", Btn.Primary, can, 3.3f)) { run.Equip(gearPopPack, run.BestSlot(it)); Equipped(); }
+                else
+                {
+                    var slot = run.BestSlot(it);
+                    bool room = !can || run.CanEquip(it, slot);
+                    string lbl = !room ? "Backpack full (two-handed swap)" : Items.TwoHanded(it.B) && run.Worn(EqSlot.Off) != null ? "Equip (off hand goes to the pack)" : "Equip";
+                    if (Button(new Rect(L1.x, L1.y, m.width - 6f * U, L1.height), lbl, Btn.Primary, can && room, 3f)) { run.Equip(gearPopPack, slot); Equipped(); }
+                }
                 if (Button(L2, "Salvage +" + Items.Shards(it), Btn.Normal, true, 2.9f)) { run.Salvage(gearPopPack); sfx.Play("gear"); run.Save(); gearPopPack = -1; }
                 if (Button(R2, "Close", Btn.Ghost)) gearPopPack = -1;
             }
@@ -1122,18 +1138,20 @@ namespace DungeonDraft
                 Panel(r, ok ? 1f : 0.7f);
                 float x = r.x + 3f * U;
                 Txt(new Rect(x, r.y + 1.5f * U, r.width - 6f * U, 6f * U), hd.name.ToUpperInvariant(), 4.2f, ok ? GoldC : Dim, TextAnchor.MiddleLeft, fTitle);
-                Txt(new Rect(x, r.y + 7.5f * U, r.width - 6f * U, 8f * U), hd.text, 2.9f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
-                float sy = r.y + Mathf.Min(16f * U, h - 12f * U);
+                Txt(new Rect(x, r.y + 6.8f * U, r.width - 6f * U, 4f * U), hd.text, 2.5f, ok ? Ink : Dim, TextAnchor.UpperLeft, fBody, false);
+                if (hd.passive != null) Txt(new Rect(x, r.y + 10.6f * U, r.width - 6f * U, 4f * U), hd.passive + ": " + hd.passiveText, 2.4f, ok ? Pal.H("C8A8FF") : Dim, TextAnchor.UpperLeft, fBold, false);
+                float sy = r.y + Mathf.Max(15f * U, Mathf.Min(17f * U, h - 6.5f * U));
                 StatChip(new Rect(x, sy, 13f * U, 5f * U), "heart", hd.hp + 2 * meta.Level("vitality"));
                 StatChip(new Rect(x + 14f * U, sy, 11f * U, 5f * U), "atk", hd.atk);
                 StatChip(new Rect(x + 26f * U, sy, 11f * U, 5f * U), "def", hd.def);
                 StatChip(new Rect(x + 38f * U, sy, 11f * U, 5f * U), "spd", hd.spd);
                 float gx = r.xMax - 3f * U;
-                foreach (var gid in hd.gear)
+                foreach (var gid in Items.StartGear(hd.id))
                 {
-                    if (string.IsNullOrEmpty(gid)) continue;
-                    gx -= 8f * U;
-                    Ico(new Rect(gx, sy - 1f * U, 7f * U, 7f * U), gid, Color.white);
+                    var gb = Items.Base(gid);
+                    if (gb == null) continue;
+                    gx -= 7f * U;
+                    GUI.DrawTexture(new Rect(gx, sy - 0.5f * U, 6f * U, 6f * U), Icons.Get("it:" + gb.icon + ":" + gb.color), ScaleMode.ScaleToFit, true);
                 }
                 if (!ok)
                 {
@@ -1337,7 +1355,7 @@ namespace DungeonDraft
             new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Tap a card, then a glowing spot on the grid (or drag it there). Every room must touch the entrance or another room.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
             new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, fighting, looting and healing. At every fork they choose by personality: the Greedy Rogue goes for treasure, the Cleric for healing, the Barbarian for the biggest fight.\n\nThe gold arrows show the exact route before you press GO." },
             new[] { "COMBOS AND DANGER", "Rooms side by side can combo: spikes hurt the monsters next to them, a Library makes undead drop spell scrolls, two of the same monster make a Nest with a bigger fight and better loot.\n\nEvery card adds danger. Build past the floor's danger target for bonus gold and souls." },
-            new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear: a weapon, armour and a trinket. Equip it at camp between floors, where you can also rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
+            new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear for 9 slots: head, chest, gloves, boots, necklace, two rings and two hands. Each class uses its own weapons and armour weight. At camp you can equip, upgrade, reroll and salvage gear, rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
         };
 
         void DrawHelp()

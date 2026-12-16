@@ -143,7 +143,7 @@ namespace DungeonDraft
         public void Fix()
         {
             if (eq == null) eq = new List<Item>();
-            while (eq.Count < 8) eq.Add(new Item());
+            while (eq.Count < 9) eq.Add(new Item());
             if (bag == null) bag = new List<Item>();
             if (shopItems == null) shopItems = new List<Item>();
         }
@@ -152,7 +152,6 @@ namespace DungeonDraft
         {
             Fix();
             foreach (var it in eq) if (!it.Empty && it.B.fx == fx) return true;
-            if (fx == "ally" && SetCount("warden") >= 4) return true;
             return false;
         }
 
@@ -180,8 +179,11 @@ namespace DungeonDraft
                 Fix();
                 var t = new Stats();
                 foreach (var it in eq) if (!it.Empty) t.Add(Items.StatsOf(it));
-                if (SetCount("warden") >= 2) t.def += 3;
-                if (SetCount("lich") >= 2) t.life += 10;
+                if (SetCount("nightstalker") >= 2) t.crit += 10;
+                if (SetCount("nightstalker") >= 4) t.dodge += 15;
+                if (SetCount("bloodfury") >= 2) t.life += 10;
+                if (SetCount("templar") >= 2) t.def += 3;
+                if (SetCount("saint") >= 2) t.heal += 20;
                 return t;
             }
         }
@@ -234,8 +236,9 @@ namespace DungeonDraft
             };
             r.Fix();
             var rng0 = new System.Random(r.seed);
-            for (int i = 0; i < 8 && i < h.gear.Length; i++)
-                if (!string.IsNullOrEmpty(h.gear[i])) r.eq[i] = Items.Make(Items.Base(h.gear[i]), Rarity.Common, 1, rng0);
+            var start = Items.StartGear(h.id);
+            for (int i = 0; i < 9; i++)
+                if (!string.IsNullOrEmpty(start[i]) && Items.Base(start[i]) != null) r.eq[i] = Items.Make(Items.Base(start[i]), Rarity.Common, 1, rng0);
             r.deck.AddRange(h.deck);
             if (asc >= 2) r.deck.Add("haunted_corridor");
             if (asc >= 8) r.deck.Add("cursed_idol");
@@ -301,7 +304,7 @@ namespace DungeonDraft
         /// <summary>Where a backpack item would go: the empty matching slot, else the first matching one.</summary>
         public EqSlot BestSlot(Item it)
         {
-            var slots = Items.SlotsFor(it.B);
+            var slots = Items.SlotsFor(it.B, hero);
             foreach (var s in slots) if (Worn(s) == null) return s;
             return slots[0];
         }
@@ -313,12 +316,34 @@ namespace DungeonDraft
             Fix();
             if (bagIndex < 0 || bagIndex >= bag.Count) return;
             var it = bag[bagIndex];
-            if (!CanWear(it) || Array.IndexOf(Items.SlotsFor(it.B), slot) < 0) return;
+            if (!CanWear(it) || Array.IndexOf(Items.SlotsFor(it.B, hero), slot) < 0) return;
+            if (!CanEquip(it, slot)) return;
             var old = eq[(int)slot];
             eq[(int)slot] = it;
             bag.RemoveAt(bagIndex);
             if (!old.Empty) bag.Insert(Mathf.Min(bagIndex, bag.Count), old);
+            // a two-hander frees the off hand; an off-hand item frees a two-hander
+            var other = TwoHandConflict(it, slot);
+            if (other.HasValue && !eq[(int)other.Value].Empty) { bag.Add(eq[(int)other.Value]); eq[(int)other.Value] = new Item(); }
             ClampHp();
+        }
+
+        /// <summary>The other hand that has to be emptied when this item goes in, if any.</summary>
+        public EqSlot? TwoHandConflict(Item it, EqSlot slot)
+        {
+            Fix();
+            if (Items.TwoHanded(it.B) && slot == EqSlot.Main) return EqSlot.Off;
+            if (slot == EqSlot.Off && !eq[(int)EqSlot.Main].Empty && Items.TwoHanded(eq[(int)EqSlot.Main].B)) return EqSlot.Main;
+            return null;
+        }
+
+        /// <summary>Equipping may push a second item into the backpack (two-handers); there must be room for it.</summary>
+        public bool CanEquip(Item it, EqSlot slot)
+        {
+            var other = TwoHandConflict(it, slot);
+            if (!other.HasValue || eq[(int)other.Value].Empty) return true;
+            // the swapped-out item takes the new item's bag place; the second one needs a free slot
+            return bag.Count <= PackSize - 1 + (eq[(int)slot].Empty ? 1 : 0);
         }
 
         public void Unequip(EqSlot s)
