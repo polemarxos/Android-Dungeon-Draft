@@ -296,6 +296,7 @@ namespace DungeonDraft
                         case CardType.Monster: return 0.6f;
                         case CardType.Trap: return -2f;
                         case CardType.Curse: return -1f;
+                        case CardType.Event: return 3f;
                     }
                     break;
                 case Personality.Cautious:
@@ -306,6 +307,7 @@ namespace DungeonDraft
                         case CardType.Monster: return -4f;
                         case CardType.Trap: return -3f;
                         case CardType.Curse: return -2f;
+                        case CardType.Event: return 1f;
                     }
                     break;
                 case Personality.Righteous:
@@ -316,6 +318,7 @@ namespace DungeonDraft
                         case CardType.Treasure: return 1f;
                         case CardType.Trap: return -4f;
                         case CardType.Curse: return -1f;
+                        case CardType.Event: return 1f;
                     }
                     break;
                 case Personality.Curious:
@@ -326,6 +329,7 @@ namespace DungeonDraft
                         case CardType.Monster: return 1f;
                         case CardType.Trap: return 0.5f;
                         case CardType.Curse: return 0.5f;
+                        case CardType.Event: return 4f;
                     }
                     break;
                 case Personality.Reckless:
@@ -336,6 +340,7 @@ namespace DungeonDraft
                         case CardType.Support: return 0.3f;
                         case CardType.Trap: return 0.2f;
                         case CardType.Curse: return 0f;
+                        case CardType.Event: return 2f;
                     }
                     break;
             }

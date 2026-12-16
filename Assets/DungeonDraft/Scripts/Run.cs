@@ -23,6 +23,14 @@ namespace DungeonDraft
         public bool tutorialDone;
         public int gfx;                                      // 0 auto, 1 low, 2 high
         public bool boardCam;                                // true: keep the board view during the walk
+        // achievements and records
+        public List<string> feats = new List<string>();      // achievements earned
+        public int kills, elites, events, legendaries;
+        public List<string> bossesBeaten = new List<string>();
+        public List<string> winsAs = new List<string>();     // heroes that have won
+        public int maxFloor;
+        public List<int> endlessBest = new List<int>();      // top floors reached in the Endless Abyss
+        public List<string> dailyLog = new List<string>();   // "yyyymmdd hero floor souls"
 
         public bool Has(string id) => unlocks.Contains(id);
 
@@ -89,7 +97,11 @@ namespace DungeonDraft
         }
         public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
 
-        public bool CardAvailable(CardDef c) => c.unlock == 0 || Has("card:" + c.id);
+        public bool CardAvailable(CardDef c)
+        {
+            if (Db.Unlocked.TryGetValue(c.id, out var from)) c = Db.Cards[from];
+            return c.unlock == 0 || Has("card:" + c.id);
+        }
         public bool HeroAvailable(HeroDef h) => h.unlock == 0 || Has("hero:" + h.id);
     }
 
@@ -101,6 +113,8 @@ namespace DungeonDraft
         public int gold, xp, level = 1;
         public int floor = 1;
         public int ver = 2;                     // save format; older runs (3-slot gear) can't be loaded
+        public string mode = "normal";          // normal (30 floors), endless (no bottom), daily (one seed a day)
+        public int daily;                       // daily run: yyyymmdd
         public int shards;                      // from salvaging gear; reroll an item's extras
         public bool phoenixUsed;
         public int poison;
@@ -205,18 +219,34 @@ namespace DungeonDraft
         public int HealBonus => Mathf.Max(0, Gear.heal);
         public float GoldMul => 1f + Gear.gold / 100f + 0.2f * PerkCount("greedy");
         public int XpNeed => 10 + 6 * (level - 1);
-        public bool BossFloor => floor == 5 || floor == 10;
-        public string BossId => floor == 10 ? "boss_lich" : floor == 5 ? "boss_warden" : null;
-        public int DangerTarget => 3 + floor + (asc >= 10 ? 2 : 0);
+        /// <summary>1 Crypt, 2 Sewers, 3 Ice Caves (the Endless Abyss cycles through them).</summary>
+        public int Act => (floor - 1) / GameInfo.FloorsPerAct % 3 + 1;
+        /// <summary>Times the Endless Abyss has gone round all three acts (makes monsters tougher).</summary>
+        public int Cycle => (floor - 1) / (GameInfo.FloorsPerAct * 3);
+        public int ActFloor => (floor - 1) % GameInfo.FloorsPerAct + 1;
+        public int MaxFloor => mode == "endless" ? 9999 : GameInfo.Floors;
+        public bool BossFloor => ActFloor == 5 || ActFloor == 10;
+        public string BossId
+        {
+            get
+            {
+                if (!BossFloor) return null;
+                switch (Act) { case 2: return ActFloor == 5 ? "boss_mushking" : "boss_demon"; case 3: return ActFloor == 5 ? "boss_yeti" : "boss_dragon"; }
+                return ActFloor == 5 ? "boss_warden" : "boss_lich";
+            }
+        }
+        public int DangerTarget => 3 + ActFloor + 2 * (Act - 1) + (asc >= 10 ? 2 : 0);
         public int PackSize => packSize;
         public bool Asc(int level) => asc >= level;
         public int Price(int basePrice) => Asc(7) ? Mathf.RoundToInt(basePrice * 1.25f) : basePrice;
 
         public void ClampHp() { hp = Mathf.Clamp(hp, 0, MaxHp); }
 
-        public static RunState New(HeroDef h, Meta meta, int seed = 0)
+        public static RunState New(HeroDef h, Meta meta, int seed = 0, string mode = "normal")
         {
-            int asc = Mathf.Clamp(meta.asc, 0, meta.MaxAscension);
+            if (mode == "daily") { meta = new Meta(); seed = Feats.Today; }   // same seed for everyone, no Sanctum bonuses
+            while (meta.sanctum.Count < Db.Sanctum.Count) meta.sanctum.Add(0);
+            int asc = mode == "daily" ? 0 : Mathf.Clamp(meta.asc, 0, meta.MaxAscension);
             var r = new RunState
             {
                 hero = h.id,
@@ -234,6 +264,8 @@ namespace DungeonDraft
                 handBonus = meta.Level("hand"),
                 soulMul = (1f + 0.1f * asc) * (1f + 0.05f * meta.Level("harvest")),
             };
+            r.mode = mode;
+            if (mode == "daily") r.daily = seed;
             r.Fix();
             var rng0 = new System.Random(r.seed);
             var start = Items.StartGear(h.id);
@@ -411,7 +443,7 @@ namespace DungeonDraft
         /// <summary>Curses join the deck as the dungeon gets deeper.</summary>
         public string CurseForFloor()
         {
-            switch (floor)
+            switch (ActFloor)
             {
                 case 3: return "haunted_corridor";
                 case 6: return "cursed_idol";
@@ -425,7 +457,7 @@ namespace DungeonDraft
             var rng = Rng(2 + rewardSalt * 101);
             offer.Clear();
             var pool = new List<CardDef>();
-            foreach (var c in Db.CardList) if (c.weight > 0 && meta.CardAvailable(c)) pool.Add(c);
+            foreach (var c in Db.CardList) if (c.weight > 0 && (c.act == 0 || c.act == Act) && meta.CardAvailable(c)) pool.Add(c);
             int choices = Asc(6) ? 2 : 3;
             for (int k = 0; k < choices && pool.Count > 0; k++)
             {
@@ -457,7 +489,7 @@ namespace DungeonDraft
             for (int i = 0; i < 2 + (traderSlots >= 1 ? 1 : 0); i++)
                 shopItems.Add(Items.Roll(this, meta, rng, floor >= 6 ? 1 : 0, 3));
             var pool = new List<CardDef>();
-            foreach (var c in Db.CardList) if (c.weight > 0 && meta.CardAvailable(c)) pool.Add(c);
+            foreach (var c in Db.CardList) if (c.weight > 0 && (c.act == 0 || c.act == Act) && meta.CardAvailable(c)) pool.Add(c);
             for (int k = 0; k < 2 + (traderSlots >= 2 ? 1 : 0) && pool.Count > 0; k++)
             {
                 var c = PickWeighted(pool, rng);
@@ -469,7 +501,19 @@ namespace DungeonDraft
         public int CardPrice(CardDef c) => Price(c.type == CardType.Monster ? 12 : 18);
         public int GearPrice(Item it) => Price(Items.Price(it));
         public int RemovePrice => Price(15);
-        public int HealPrice => Mathf.Max(2, restBase) * (Asc(3) ? 2 : 1);
+        public int HealPrice => Mathf.Max(2, restBase) * Act * (Asc(3) ? 2 : 1);
+
+        /// <summary>A new act turns the deck's monster rooms into that act's monsters. Returns how many changed.</summary>
+        public int EnterAct(int act)
+        {
+            int n = 0;
+            for (int i = 0; i < deck.Count; i++)
+            {
+                var to = Db.ForAct(deck[i], act);
+                if (to != deck[i]) { deck[i] = to; n++; }
+            }
+            return n;
+        }
 
         /// <summary>New card choices after a floor (Sanctum: Second Look).</summary>
         public bool Reroll(Meta meta)

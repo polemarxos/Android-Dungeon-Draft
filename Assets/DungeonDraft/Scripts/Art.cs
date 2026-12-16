@@ -623,7 +623,7 @@ namespace DungeonDraft
             mb.Pop();
         }
 
-        static void Crystal(MB mb, Vector3 p, float s, float yaw, Color c)
+        public static void Crystal(MB mb, Vector3 p, float s, float yaw, Color c)
         {
             mb.Mat(0.8f, 0.2f);
             mb.Push(p, new Vector3(((yaw * 7) % 30) - 15, yaw, ((yaw * 3) % 30) - 15), Vector3.one);

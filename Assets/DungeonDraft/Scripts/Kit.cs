@@ -14,6 +14,7 @@ namespace DungeonDraft
         public string[] attacks, hits, deaths;
         public string block, taunt;
         public string personality;       // rogue, cleric, barbarian for heroes; null for monsters
+        public float height = 0.5f;      // model height (board units)
         public bool floating;
 
         public string Pick(string[] list, string fallback)
@@ -235,6 +236,7 @@ namespace DungeonDraft
             rig.anim = model.GetComponent<Animation>() ?? model.GetComponentInChildren<Animation>();
             ApplyKind(rig, s);
             rig.personality = s.personality;
+            rig.height = s.height;
             if (s.personality == "rogue" && rig.Has("Walking_B")) rig.walk = "Walking_B";
             if (s.personality == "barbarian" && rig.Has("Walking_C")) rig.walk = "Walking_C";
             if (rig.anim != null)
@@ -435,6 +437,9 @@ namespace DungeonDraft
         }
 
         /// <summary>Monster model for a MonsterDef art id (see Data.cs).</summary>
+        static CharSpec Q(string model, string kind, float height, Color rim, Color emit = default, string attack = null)
+            => new CharSpec { path = "QM/" + model, tex = MonsterTex, kind = kind, height = height, rim = rim, emit = emit, attack = attack };
+
         public static CharSpec Monster(int art)
         {
             switch (art)
@@ -449,6 +454,33 @@ namespace DungeonDraft
                 case 8: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.82f, weaponR = "KK/Weapons/Skeleton_Axe", weaponL = "KK/Weapons/Skeleton_Shield_Large_A", tint = Pal.H("F2E6C8"), rim = new Color(1f, 0.55f, 0.25f, 0.6f), attack = "1H_Melee_Attack_Chop" };
                 case 9: return new CharSpec { path = "KK/Chars/Skeleton_Mage", tex = SkeletonTex, kind = "kks", height = 0.7f, weaponR = "KK/Weapons/Skeleton_Staff", tint = Pal.H("C8B0F0"), rim = new Color(0.75f, 0.45f, 1f, 0.8f), emit = new Color(0.3f, 0.1f, 0.5f, 0.35f), attack = "Spellcast_Shoot" };
                 case 10: return new CharSpec { path = "KK/Chars/Skeleton_Minion", tex = SkeletonTex, kind = "kks", height = 0.42f, weaponR = "KK/Weapons/Skeleton_Blade", rim = new Color(0.6f, 0.85f, 1f, 0.35f) };
+                // ---- Act II: the Sewers ----
+                case 11: return Q("Armabee", "fly", 0.36f, new Color(1f, 0.85f, 0.3f, 0.3f));
+                case 12: return Q("Mushnub", "blob", 0.3f, new Color(1f, 0.5f, 0.5f, 0.3f));
+                case 13: return Q("Squidle", "fly", 0.42f, new Color(0.7f, 0.6f, 1f, 0.35f));
+                case 14: return Q("PinkBlob", "blob", 0.24f, new Color(1f, 0.6f, 0.85f, 0.3f));
+                case 15: return Q("Glub", "fly", 0.42f, new Color(0.5f, 1f, 0.7f, 0.3f));
+                case 16: return Q("Goleling", "fly", 0.45f, new Color(0.8f, 0.8f, 0.85f, 0.3f));
+                case 17: return Q("Ghost", "fly", 0.48f, new Color(0.6f, 0.9f, 1f, 0.7f), new Color(0.15f, 0.3f, 0.4f, 0.5f));
+                // ---- Act III: the Ice Caves ----
+                case 18: return Q("Birb", "big", 0.34f, new Color(0.6f, 0.85f, 1f, 0.3f));
+                case 19: return Q("Ninja", "big", 0.48f, new Color(0.7f, 0.7f, 1f, 0.3f), default, "Weapon");
+                case 20: return Q("Alpaking", "fly", 0.42f, new Color(1f, 0.95f, 0.85f, 0.3f));
+                case 21: return Q("Tribal", "big", 0.5f, new Color(1f, 0.75f, 0.5f, 0.3f), default, "Weapon");
+                case 22: return Q("Yeti", "big", 0.66f, new Color(0.75f, 0.9f, 1f, 0.35f));
+                case 23: return Q("Demon", "big", 0.58f, new Color(1f, 0.45f, 0.25f, 0.5f), new Color(0.3f, 0.05f, 0f, 0.3f), "Weapon");
+                case 27: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.5f, weaponR = "KK/Weapons/Skeleton_Blade", weaponL = "KK/Weapons/Skeleton_Shield_Small_A", tint = Pal.H("B8E0FF"), rim = new Color(0.5f, 0.85f, 1f, 0.6f) };
+                // ---- act bosses ----
+                case 24: return Q("BlueDemon", "big", 0.92f, new Color(0.4f, 0.6f, 1f, 0.7f), new Color(0.05f, 0.1f, 0.35f, 0.35f), "Weapon");
+                case 25: return Q("MushroomKing", "big", 0.9f, new Color(1f, 0.55f, 0.5f, 0.6f), default, "Weapon");
+                case 26: return Q("Dragon_Evolved", "fly", 1.0f, new Color(1f, 0.4f, 0.2f, 0.7f), new Color(0.35f, 0.05f, 0f, 0.3f));
+                case 28: return Q("Yeti", "big", 0.95f, new Color(0.6f, 0.85f, 1f, 0.75f), new Color(0.1f, 0.2f, 0.35f, 0.35f));
+                // ---- evolved forms (elites) ----
+                case 31: return Q("Armabee_Evolved", "fly", 0.46f, new Color(1f, 0.3f, 0.2f, 0.6f));
+                case 32: return Q("Mushnub_Evolved", "blob", 0.4f, new Color(1f, 0.3f, 0.2f, 0.6f));
+                case 35: return Q("Glub_Evolved", "fly", 0.55f, new Color(1f, 0.3f, 0.2f, 0.6f));
+                case 36: return Q("Goleling_Evolved", "fly", 0.58f, new Color(1f, 0.3f, 0.2f, 0.6f));
+                case 40: return Q("Alpaking_Evolved", "fly", 0.55f, new Color(1f, 0.3f, 0.2f, 0.6f));
                 default: return null; // 6: the mimic stays a code-built chest with teeth
             }
         }
@@ -481,6 +513,9 @@ namespace DungeonDraft
 
             public void Light(Vector3 pos, Color c, float range, float intensity, bool flicker = true) => lights.Add((pos, c, range, intensity, flicker));
             public void Fx(Vector3 pos, string kind) => fx.Add((pos, kind));
+            /// <summary>A separate, animatable piece (a chest whose lid opens).</summary>
+            public readonly List<(string name, Vector3 pos, float yaw, float scale)> live = new List<(string, Vector3, float, float)>();
+            public void Live(string name, Vector3 pos, float yaw, float scale) => live.Add((name, pos, yaw, scale));
 
             public Mesh Build()
             {

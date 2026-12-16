@@ -235,8 +235,9 @@ namespace DungeonDraft
 
             yield return StoreShots();
             yield return ExtraShots();
+            yield return ActShots();
             yield return ClassShots();
-            yield return Soak(6);
+            yield return Soak(5);
 
             WriteReport();
             RunState.Clear();
@@ -335,6 +336,78 @@ namespace DungeonDraft
             yield return Shot("graphics_high_again", 1.5f);
         }
 
+        /// <summary>The 30-floor content: modes, feats, act themes, new monsters, elites, events, boss intros and phases.</summary>
+        IEnumerator ActShots()
+        {
+            // modes and feats
+            meta = new Meta { seenHelp = true, souls = 300, wins = 1, maxFloor = 14 };
+            foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            meta.feats.AddRange(new[] { "first_blood", "warden", "sewers" });
+            meta.endlessBest.AddRange(new[] { 17, 12 });
+            meta.dailyLog.AddRange(new[] { "20261214 rogue 9 31", "20261215 paladin 30 210 won" });
+            ShowTitle();
+            scr = Scr.Heroes; heroMode = "endless";
+            yield return Shot("mode_endless");
+            heroMode = "daily";
+            yield return Shot("mode_daily");
+            heroMode = "normal";
+            scr = Scr.Unlocks; unlockTab = 3; listScroll = 0f;
+            yield return Shot("sanctum_feats");
+            unlockTab = 0;
+
+            // event rooms on an Act I floor
+            run = RunState.New(Db.Hero("rogue"), meta, 2024);
+            run.floor = 4;
+            run.baseMaxHp = 60; run.hp = 60; run.baseAtk = 8;
+            BeginFloor(true);
+            run.hand.Clear();
+            run.hand.AddRange(new[] { "gambler", "wishing_well", "cursed_chest", "blood_altar", "lost_adventurer", "ambush" });
+            Place("gambler", 1, 1); Place("wishing_well", 1, 2); Place("cursed_chest", 1, 3); Place("blood_altar", 0, 2); Place("lost_adventurer", 2, 2); Place("ambush", 0, 3);
+            yield return Shot("events_built", 1.0f);
+            Go();
+            yield return WaitWalk(70f, "events_walk", 2f);
+
+            // Act II and Act III, every room an elite
+            Elites.Force = true;
+            foreach (var (fl, hero, tag) in new[] { (13, "paladin", "act2"), (24, "wizard", "act3") })
+            {
+                run = RunState.New(Db.Hero(hero), meta, 500 + fl);
+                run.floor = fl;
+                run.EnterAct(run.Act);
+                run.baseMaxHp = 40 + fl * 8; run.hp = run.baseMaxHp; run.baseAtk = 6 + fl; run.baseDef = 2 + fl / 4; run.level = fl;
+                GearUp(new System.Random(fl), fl);
+                run.ClampHp(); run.hp = run.MaxHp;
+                BeginFloor(true);
+                if (dio.Act != run.Act) Fail(tag + ": theme act " + dio.Act + " != " + run.Act);
+                yield return Shot(tag + "_empty", 1.2f);
+                AutoBuild();
+                yield return Shot(tag + "_built", 0.8f);
+                Go();
+                yield return WaitWalk(90f, tag + "_walk", 2.2f);
+            }
+            Elites.Force = false;
+
+            // act bosses: the Sewer Demon (floor 20) and the Elder Dragon (floor 30), with phases
+            foreach (var (fl, hero, tag) in new[] { (20, "barbarian", "boss_demon"), (30, "paladin", "boss_dragon") })
+            {
+                run = RunState.New(Db.Hero(hero), meta, 900 + fl);
+                run.floor = fl;
+                run.EnterAct(run.Act);
+                run.baseMaxHp = 60 + fl * 12; run.baseAtk = 8 + fl; run.baseDef = 3 + fl / 3; run.level = fl;
+                GearUp(new System.Random(fl * 3), fl);
+                run.ClampHp(); run.hp = run.MaxHp;
+                BeginFloor(true);
+                yield return Shot(tag + "_floor", 1.4f);
+                AutoBuild();
+                Go();
+                float bt = 0f;
+                while (scr == Scr.Walk && !(inFight && heroCell == GameInfo.Exit) && bt < 90f) { bt += Time.deltaTime; yield return null; }
+                yield return Shot(tag + "_intro", 0.9f);
+                yield return WaitWalk(150f, tag + "_fight", 2.5f);
+                if (scr == Scr.End) yield return Shot(tag + "_end", 1.0f);
+            }
+        }
+
         void Place(string id, int x, int y)
         {
             int i = run.hand.IndexOf(id);
@@ -364,7 +437,7 @@ namespace DungeonDraft
                 run = RunState.New(Db.Heroes[k % Db.Heroes.Count], meta, 1000 + k * 17);
                 BeginFloor(true);
                 int guardFloors = 0;
-                while (scr != Scr.End && guardFloors++ < 15)
+                while (scr != Scr.End && guardFloors++ < 32)
                 {
                     // ---- build: random rooms, sometimes take one back, sometimes save, quit and continue ----
                     if (scr != Scr.Build) { Fail("expected build screen, got " + scr); break; }

@@ -153,7 +153,7 @@ namespace DungeonDraft
         static readonly string[] MetalCol = { "B08060", "9AA0A8", "B08A4A", "B8BEC8", "C8CCD8", "A0A6B0", "D0D4DC", "E0E4EC", "8FB8E8", "3A3550", "C8E0F0", "E0D6BC", "9F7AE8", "FFF0A0", "D83A2A" };
         static readonly string[] WoodCol = { "8A5A34", "9A7A4A", "B09060", "6A3A2A", "D8A838", "3A4A8A", "4A7A5A", "E8E0D0", "8FB8E8", "F0A040", "6A6AE0", "A08A6A", "FFF0C0", "5A2A7A", "F0F0FF" };
 
-        static int MinFloor(int t) => 1 + t * 9 / 14;
+        static int MinFloor(int t) => 1 + t * 3 / 2;          // tier 14 from floor 22 (30-floor run)
         static float TierMul(int t) => 1f + 0.13f * t;
         static int Tv(int v, int t) => v == 0 ? 0 : v > 0 ? Mathf.Max(1, Mathf.RoundToInt(v * TierMul(t))) : v;
 
@@ -520,7 +520,7 @@ namespace DungeonDraft
             return "hp:" + AffixValue("hp", it.lv, rng);
         }
 
-        static int ItemLevel(RunState run, System.Random rng) => Mathf.Clamp(run.floor + run.asc / 2 + rng.Next(0, 2), 1, 20);
+        static int ItemLevel(RunState run, System.Random rng) => Mathf.Clamp(run.floor + run.asc / 2 + rng.Next(0, 2), 1, 30);
 
         static Rarity RollRarity(System.Random rng, int minR, int maxR, int floor)
         {

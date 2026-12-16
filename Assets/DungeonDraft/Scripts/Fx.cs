@@ -156,6 +156,33 @@ namespace DungeonDraft
                     var sz = ps.sizeOverLifetime; sz.enabled = true; sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0, 0.6f, 1, 1.4f));
                     break;
                 }
+                case "drip":
+                {
+                    ps = Make(parent, local, kind, false);
+                    main = ps.main;
+                    main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.4f);
+                    main.startSpeed = 0f;
+                    main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.02f);
+                    main.gravityModifier = 0.5f;
+                    em = ps.emission; em.rateOverTime = 1.6f;
+                    var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.01f;
+                    Colour(ps, Grad((new Color(0.6f, 0.9f, 0.7f, 0.8f), 0f), (new Color(0.5f, 0.8f, 0.6f, 0.6f), 1f)));
+                    break;
+                }
+                case "elite":
+                {
+                    ps = Make(parent, local, kind);
+                    main = ps.main;
+                    main.simulationSpace = ParticleSystemSimulationSpace.Local;
+                    main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.1f);
+                    main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.15f);
+                    main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.03f);
+                    main.gravityModifier = -0.08f;
+                    em = ps.emission; em.rateOverTime = High ? 18f : 8f;
+                    var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Circle; sh.radius = 0.14f; sh.rotation = new Vector3(90f, 0, 0);
+                    Colour(ps, Grad((new Color(1f, 0.6f, 0.2f, 1f), 0f), (new Color(1f, 0.25f, 0.1f, 0.8f), 0.5f), (new Color(0.6f, 0.05f, 0.05f, 0f), 1f)));
+                    break;
+                }
                 case "fountain":
                 {
                     ps = Make(parent, local, kind);
@@ -221,6 +248,32 @@ namespace DungeonDraft
             ps.Play();
         }
 
+        /// <summary>Ice Caves: slow snow falling over the board.</summary>
+        public static void Snow(Transform parent)
+        {
+            var ps = Make(parent, new Vector3(0, 2.4f, 2f), "snow");
+            var main = ps.main;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(5f, 8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.05f, 0.15f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.03f);
+            main.gravityModifier = 0.03f;
+            main.maxParticles = High ? 260 : 90;
+            main.prewarm = true; main.loop = true;
+            var em = ps.emission; em.rateOverTime = High ? 40f : 14f;
+            var sh = ps.shape; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(4.6f, 0.1f, 7f);
+            Colour(ps, Grad((new Color(0.9f, 0.95f, 1f, 0f), 0f), (new Color(0.9f, 0.95f, 1f, 0.8f), 0.15f), (new Color(0.9f, 0.95f, 1f, 0.6f), 0.85f), (new Color(0.9f, 0.95f, 1f, 0f), 1f)));
+            var nz = ps.noise; nz.enabled = true; nz.strength = 0.08f; nz.frequency = 0.4f;
+            ps.Play();
+        }
+
+        /// <summary>Sewers: water dripping from the ceiling around the board.</summary>
+        public static void Drips(Transform parent)
+        {
+            if (!High) return;
+            foreach (var p in new[] { new Vector3(-2.0f, 2.2f, 0.8f), new Vector3(2.1f, 2.2f, 2.4f), new Vector3(-1.9f, 2.2f, 4.2f), new Vector3(1.8f, 2.2f, 5.2f) })
+                Attach(parent, p, "drip");
+        }
+
         /// <summary>Low ground mist drifting across the board.</summary>
         public static void Mist(Transform parent)
         {
@@ -244,6 +297,57 @@ namespace DungeonDraft
             ps.Play();
         }
 
+        /// <summary>The additive particle material (weapon trails use it too).</summary>
+        public static Material Additive { get { Init(); return add; } }
+
+        /// <summary>A glowing bolt flying from one point to another, bursting on arrival (spells, wands, the Lich).</summary>
+        public static void Bolt(Vector3 from, Vector3 to, Color c, float dur = 0.22f, string impact = "magic")
+        {
+            Init();
+            if (burstRoot == null) burstRoot = new GameObject("Bursts").transform;
+            var go = new GameObject("bolt");
+            go.transform.SetParent(burstRoot, false);
+            go.transform.position = from;
+            var tr = go.AddComponent<TrailRenderer>();
+            tr.sharedMaterial = add;
+            tr.time = 0.18f;
+            tr.minVertexDistance = 0.01f;
+            tr.widthCurve = new AnimationCurve(new Keyframe(0f, 0.06f), new Keyframe(1f, 0f));
+            tr.colorGradient = Grad((new Color(1f, 1f, 1f, 1f), 0f), (new Color(c.r, c.g, c.b, 0.8f), 0.3f), (new Color(c.r, c.g, c.b, 0f), 1f));
+            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var core = Make(go.transform, Vector3.zero, "boltcore");
+            var m = core.main;
+            m.simulationSpace = ParticleSystemSimulationSpace.World;
+            m.startLifetime = 0.25f; m.startSpeed = 0.05f; m.startSize = new ParticleSystem.MinMaxCurve(0.03f, 0.06f);
+            var em = core.emission; em.rateOverTime = High ? 70f : 30f;
+            var sh = core.shape; sh.shapeType = ParticleSystemShapeType.Sphere; sh.radius = 0.015f;
+            Colour(core, Grad((new Color(1f, 1f, 1f, 1f), 0f), (c, 0.4f), (new Color(c.r, c.g, c.b, 0f), 1f)));
+            core.Play();
+            go.AddComponent<Flyer>().Go(from, to, dur, impact);
+        }
+
+        class Flyer : MonoBehaviour
+        {
+            Vector3 a, b; float t, dur; string impact; bool done;
+            public void Go(Vector3 from, Vector3 to, float d, string imp) { a = from; b = to; dur = Mathf.Max(0.05f, d); impact = imp; }
+            void Update()
+            {
+                if (done) return;
+                t += Time.deltaTime / dur;
+                var p = Vector3.Lerp(a, b, Mathf.Clamp01(t));
+                p.y += Mathf.Sin(Mathf.Clamp01(t) * Mathf.PI) * 0.06f;
+                transform.position = p;
+                if (t >= 1f)
+                {
+                    done = true;
+                    if (impact != null) Burst(b, impact);
+                    var ps = GetComponentInChildren<ParticleSystem>();
+                    if (ps != null) ps.Stop();
+                    Destroy(gameObject, 0.4f);
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- one-shot bursts
         public static void Burst(Vector3 world, string kind)
         {
@@ -261,6 +365,14 @@ namespace DungeonDraft
                 case "summon": c = new Color(0.7f, 0.4f, 1f, 1f); n = 30; speed = 0.5f; size = 0.045f; life = 0.8f; grav = -0.2f; break;
                 case "magic": c = new Color(0.55f, 0.75f, 1f, 1f); n = 26; speed = 0.9f; size = 0.04f; life = 0.6f; grav = 0f; break;
                 case "trap": c = new Color(0.85f, 0.85f, 0.9f, 1f); n = 16; speed = 0.7f; size = 0.03f; life = 0.35f; grav = 1.2f; break;
+                case "bone": c = new Color(0.92f, 0.88f, 0.78f, 1f); n = 9; speed = 0.9f; size = 0.028f; life = 0.6f; grav = 2.2f; addv = false; break;
+                case "slime": c = new Color(0.45f, 0.9f, 0.35f, 0.9f); n = 12; speed = 0.8f; size = 0.032f; life = 0.55f; grav = 2.0f; addv = false; break;
+                case "blood": c = new Color(0.55f, 0.06f, 0.05f, 0.9f); n = 10; speed = 0.8f; size = 0.025f; life = 0.5f; grav = 2.2f; addv = false; break;
+                case "ichor": c = new Color(0.4f, 0.75f, 1f, 0.9f); n = 10; speed = 0.8f; size = 0.028f; life = 0.5f; grav = 1.5f; break;
+                case "dust": c = new Color(0.55f, 0.5f, 0.45f, 0.35f); n = 4; speed = 0.12f; size = 0.05f; life = 0.6f; grav = -0.05f; addv = false; break;
+                case "crit": c = new Color(1f, 0.85f, 0.35f, 1f); n = 26; speed = 1.4f; size = 0.035f; life = 0.35f; grav = 0.2f; break;
+                case "gas": c = new Color(0.55f, 0.85f, 0.3f, 0.35f); n = 14; speed = 0.25f; size = 0.16f; life = 1.4f; grav = -0.08f; addv = false; break;
+                case "splinters": c = new Color(0.45f, 0.32f, 0.2f, 1f); n = 12; speed = 0.6f; size = 0.03f; life = 0.9f; grav = 2.5f; addv = false; break;
                 default: c = Color.white; n = 10; speed = 0.5f; size = 0.03f; life = 0.4f; grav = 0f; break;
             }
             if (!High) n = Mathf.Max(4, n / 2);

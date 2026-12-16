@@ -262,6 +262,13 @@ namespace DungeonDraft
                 RR(new Rect(c.x - st * 0.5f, c.y - st * 0.5f, st, st), outer, st * 0.5f / U);
         }
 
+        void DrawFlash()
+        {
+            if (flashT <= 0f) return;
+            flashT = Mathf.Max(0f, flashT - Time.unscaledDeltaTime * 3.5f);
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(flashCol.r, flashCol.g, flashCol.b, flashCol.a * flashT));
+        }
+
         // ---------------------------------------------------------------- OnGUI
         void OnGUI()
         {
@@ -277,7 +284,7 @@ namespace DungeonDraft
                 case Scr.Heroes: DrawHeroes(); break;
                 case Scr.Unlocks: DrawUnlocks(); break;
                 case Scr.Build: DrawWorldLabels(); DrawHud(); DrawBuild(); break;
-                case Scr.Walk: DrawWorldLabels(); DrawHud(); DrawWalk(); break;
+                case Scr.Walk: DrawWorldLabels(); DrawFlash(); DrawHud(); DrawWalk(); break;
                 case Scr.Reward: DrawHud(); DrawReward(); break;
                 case Scr.Camp: DrawHud(); DrawCamp(); break;
                 case Scr.End: DrawEnd(); break;
@@ -339,7 +346,7 @@ namespace DungeonDraft
             Panel(p);
             float x = p.x + 2.5f * U;
             // row 1: floor and hero
-            string floorTxt = "FLOOR " + run.floor + " / " + GameInfo.Floors;
+            string floorTxt = run.mode == "endless" ? "ABYSS " + run.floor : "FLOOR " + run.floor + " / " + run.MaxFloor;
             Txt(new Rect(x, p.y + 1.2f * U, 50f * U, 5f * U), floorTxt, 3.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
             if (run.BossFloor) Txt(new Rect(x + 30f * U, p.y + 1.2f * U, 30f * U, 5f * U), "BOSS", 3f, Pal.H("FF7A4A"), TextAnchor.MiddleLeft, fTitle);
             if (run.asc > 0) Txt(new Rect(x + (run.BossFloor ? 41f : 30f) * U, p.y + 1.2f * U, 14f * U, 5f * U), "A" + run.asc, 3f, Pal.H("C08AFF"), TextAnchor.MiddleLeft, fTitle);
@@ -665,7 +672,7 @@ namespace DungeonDraft
 
             // rest
             bool canRest = run.gold >= run.HealPrice && run.hp < run.MaxHp;
-            if (Button(new Rect(x, y, w, 7.5f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.3f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3f)) Rest();
+            if (Button(new Rect(x, y, w, 7.5f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.25f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3f)) Rest();
             y += 8.8f * U;
 
             // ---- equipment around the hero ----
@@ -749,7 +756,7 @@ namespace DungeonDraft
             y += 8.8f * U;
 
             float dy = Mathf.Max(y, p.yMax - 10.5f * U);
-            string next = run.floor + 1 == GameInfo.Floors ? "Descend to the final floor" : "Descend to floor " + (run.floor + 1);
+            string next = run.floor + 1 == run.MaxFloor ? "Descend to the final floor" : run.ActFloor == GameInfo.FloorsPerAct ? "Descend to " + GameInfo.Acts[run.Act % 3] : "Descend to floor " + (run.floor + 1);
             if (Button(new Rect(x, dy, w, 9f * U), next, Btn.Primary, true, 3.6f)) Descend();
 
             bool keep = blockBase;
@@ -1048,8 +1055,25 @@ namespace DungeonDraft
             float y = Top + 8f * U;
             Txt(new Rect(X0, y, CW, 12f * U), endWon ? "VICTORY" : "YOUR HERO HAS FALLEN", endWon ? 9f : 6f, endWon ? GoldC : Pal.H("E86A5A"), TextAnchor.MiddleCenter, fTitle);
             y += 13f * U;
-            string sub = endWon ? "The Lich King is no more. The Crypt is yours." : "Floor " + endFloor + (string.IsNullOrEmpty(endKiller) ? "" : (endKiller == "Abandoned" ? "  ·  abandoned" : "  ·  slain by " + endKiller));
+            string where = endMode == "endless" ? "Abyss floor " + endFloor : "Floor " + endFloor;
+            string sub = endWon ? "The Elder Dragon is slain. The deep is yours." : where + (string.IsNullOrEmpty(endKiller) ? "" : (endKiller == "Abandoned" ? "  ·  abandoned" : "  ·  slain by " + endKiller));
             Txt(new Rect(X0, y, CW, 6f * U), sub, 3.4f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += 7f * U;
+            if (endMode == "endless" && meta.endlessBest.Count > 0)
+                Txt(new Rect(X0, y, CW, 5f * U), "Best Abyss floors: " + string.Join("  ·  ", meta.endlessBest), 2.8f, Pal.H("C08AFF"), TextAnchor.MiddleCenter, fBody, false);
+            if (endMode == "daily")
+                Txt(new Rect(X0, y, CW, 5f * U), "Daily Dungeon done. A new one opens tomorrow.", 2.8f, Pal.H("FFD36A"), TextAnchor.MiddleCenter, fBody, false);
+            y += 7f * U;
+            foreach (var f in endFeats)
+            {
+                if (y > Screen.height - Bot - 58f * U) break;
+                Rect fr = new Rect(X0 + 10f * U, y, CW - 20f * U, 7f * U);
+                Panel(fr, 0.9f);
+                Ico(new Rect(fr.x + 1.5f * U, fr.y + 1f * U, 5f * U, 5f * U), "star", GoldC);
+                Txt(new Rect(fr.x + 8f * U, fr.y, fr.width - 26f * U, fr.height), "Feat: " + f.name, 3f, GoldC, TextAnchor.MiddleLeft, fBold, false);
+                Txt(new Rect(fr.xMax - 20f * U, fr.y, 18f * U, fr.height), "+" + f.souls + " souls", 2.8f, Pal.H("8AE0FF"), TextAnchor.MiddleRight, fBold, false);
+                y += 8f * U;
+            }
             float py = Screen.height - Bot - 50f * U;
             Rect p = new Rect(X0 + 6f * U, py, CW - 12f * U, 46f * U);
             Panel(p);
@@ -1114,12 +1138,34 @@ namespace DungeonDraft
         bool newRunConfirm;
 
         // ---------------------------------------------------------------- heroes
+        string heroMode = "normal";
+        bool EndlessOpen => meta.wins > 0 || meta.maxFloor >= 11 || meta.bestFloor >= 11;
+
         void DrawHeroes()
         {
             Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.55f));
             float y = Top + 4f * U;
             Txt(new Rect(X0, y, CW, 8f * U), "CHOOSE YOUR HERO", 5.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
-            y += 10f * U;
+            y += 9.5f * U;
+            // mode chips: Normal · Endless Abyss · Daily
+            {
+                string[] ids = { "normal", "endless", "daily" };
+                string[] names = { "Normal", "Endless Abyss", "Daily" };
+                float mw = (CW - 12f * U) / 3f;
+                for (int i = 0; i < 3; i++)
+                {
+                    bool open = i != 1 || EndlessOpen;
+                    if (Button(new Rect(X0 + 4f * U + i * (mw + 2f * U), y, mw, 7f * U), names[i], heroMode == ids[i] ? Btn.Primary : Btn.Ghost, open, 3f)) heroMode = ids[i];
+                }
+                if (!EndlessOpen && heroMode == "endless") heroMode = "normal";
+                y += 8.5f * U;
+                string info = heroMode == "endless" ? "No bottom: the acts repeat and get harder each lap." + (meta.endlessBest.Count > 0 ? "  Best: floor " + meta.endlessBest[0] : "")
+                    : heroMode == "daily" ? "One dungeon a day, the same for everyone. Today's hero, no Sanctum bonuses, one try."
+                    : EndlessOpen ? "30 floors in three acts: the Crypt, the Sewers and the Ice Caves." : "30 floors in three acts.  Reach Act II to open the Endless Abyss.";
+                Txt(new Rect(X0 + 4f * U, y, CW - 8f * U, 5f * U), info, 2.5f, Dim, TextAnchor.MiddleCenter, fBody, false);
+                y += 6.5f * U;
+            }
+            if (heroMode == "daily") { DrawDaily(y); return; }
             if (meta.ascWon >= 0)
             {
                 Rect ap = new Rect(X0 + 4f * U, y, CW - 8f * U, 19f * U);
@@ -1163,8 +1209,47 @@ namespace DungeonDraft
                 {
                     Txt(new Rect(x, r.yMax - 7f * U, r.width - 6f * U, 5f * U), "Locked: unlock for " + hd.unlock + " souls in the Sanctum", 2.8f, Pal.H("FF9A7A"), TextAnchor.MiddleLeft, fBold, false);
                 }
-                else if (Hit(r)) { sfx.Play("door"); StartRun(hd); return; }
+                else if (Hit(r)) { sfx.Play("door"); StartRun(hd, heroMode); return; }
                 y += h + 2f * U;
+            }
+            if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Back", Btn.Normal)) scr = Scr.Title;
+        }
+
+        void DrawDaily(float y)
+        {
+            int day = Feats.Today;
+            var hd = Feats.DailyHero(day);
+            string done = Feats.DailyEntry(meta, day);
+            Rect r = new Rect(X0 + 4f * U, y + 4f * U, CW - 8f * U, 40f * U);
+            Panel(r);
+            float x = r.x + 4f * U;
+            Txt(new Rect(x, r.y + 2f * U, r.width - 8f * U, 6f * U), "DAILY DUNGEON  ·  " + System.DateTime.Now.ToString("d MMM yyyy"), 3.4f, Pal.H("FFD36A"), TextAnchor.MiddleLeft, fTitle);
+            Txt(new Rect(x, r.y + 9f * U, r.width - 8f * U, 6f * U), hd.name.ToUpperInvariant(), 4.4f, GoldC, TextAnchor.MiddleLeft, fTitle);
+            Txt(new Rect(x, r.y + 15f * U, r.width - 8f * U, 5f * U), hd.text, 2.6f, Ink, TextAnchor.UpperLeft, fBody, false);
+            StatChip(new Rect(x, r.y + 21f * U, 13f * U, 5f * U), "heart", hd.hp);
+            StatChip(new Rect(x + 14f * U, r.y + 21f * U, 11f * U, 5f * U), "atk", hd.atk);
+            StatChip(new Rect(x + 26f * U, r.y + 21f * U, 11f * U, 5f * U), "def", hd.def);
+            StatChip(new Rect(x + 38f * U, r.y + 21f * U, 11f * U, 5f * U), "spd", hd.spd);
+            Rect b = new Rect(r.x + r.width * 0.2f, r.yMax - 12f * U, r.width * 0.6f, 9f * U);
+            if (done != null)
+            {
+                var p = done.Split(' ');
+                string res = p.Length >= 4 ? (done.EndsWith(" won") ? "Won!" : "Reached floor " + p[2]) + "  ·  " + p[3] + " souls" : "Done";
+                Txt(b, "Today: " + res, 3.4f, Green, TextAnchor.MiddleCenter, fBold);
+            }
+            else if (Button(b, "Enter the daily dungeon", Btn.Primary, true, 3.4f)) { sfx.Play("door"); StartRun(hd, "daily"); return; }
+            float ly = r.yMax + 4f * U;
+            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "YOUR LAST DAILIES", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            ly += 6f * U;
+            for (int i = meta.dailyLog.Count - 1; i >= 0 && ly < Screen.height - Bot - 18f * U; i--)
+            {
+                var p = meta.dailyLog[i].Split(' ');
+                if (p.Length < 4) continue;
+                var h = Db.Heroes.Find(x => x.id == p[1]);
+                string ds = p[0].Length == 8 ? p[0].Substring(6, 2) + "/" + p[0].Substring(4, 2) : p[0];
+                string line = ds + "   " + (h != null ? h.name : p[1]) + "   " + (meta.dailyLog[i].EndsWith(" won") ? "won" : "floor " + p[2]) + "   " + p[3] + " souls";
+                Txt(new Rect(X0 + 6f * U, ly, CW - 12f * U, 4.5f * U), line, 2.7f, Ink, TextAnchor.MiddleLeft, fBody, false);
+                ly += 5f * U;
             }
             if (Button(new Rect(X0 + CW * 0.3f, Screen.height - Bot - 11f * U, CW * 0.4f, 8.5f * U), "Back", Btn.Normal)) scr = Scr.Title;
         }
@@ -1211,6 +1296,15 @@ namespace DungeonDraft
                     rows.Add(row);
                 }
             }
+            else if (unlockTab == 3)
+            {
+                rows.Add(new Row { header = "FEATS  ·  " + meta.feats.Count + " / " + Feats.All.Count + " earned" });
+                foreach (var f in Feats.All)
+                {
+                    bool got = meta.feats.Contains(f.id);
+                    rows.Add(new Row { name = f.name, text = f.text + "   ·   +" + f.souls + " souls", status = got ? "Earned" : "—" });
+                }
+            }
             else
             {
                 AddCosRows(rows, "DUNGEON TILES", c => c.kind == CosKind.Tiles, c => meta.tiles == c.id, c => { meta.tiles = c.id; ApplyTiles(); });
@@ -1249,9 +1343,9 @@ namespace DungeonDraft
             Ico(new Rect(X0 + CW * 0.5f - 13f * U, y + 0.5f * U, 5f * U, 5f * U), "soul", Color.white);
             Txt(new Rect(X0 + CW * 0.5f - 7f * U, y, 30f * U, 6f * U), meta.souls + " souls", 3.8f, Pal.H("8AE0FF"), TextAnchor.MiddleLeft, fBold);
             y += 7.5f * U;
-            string[] tabs = { "Upgrades", "Unlocks", "Style" };
-            float tw = (CW - 8f * U) / 3f;
-            for (int t = 0; t < 3; t++)
+            string[] tabs = { "Upgrades", "Unlocks", "Style", "Feats" };
+            float tw = (CW - 10f * U) / 4f;
+            for (int t = 0; t < 4; t++)
                 if (Button(new Rect(X0 + 2f * U + t * (tw + 2f * U), y, tw, 7.5f * U), tabs[t], unlockTab == t ? Btn.Primary : Btn.Ghost, true, 3.2f)) { unlockTab = t; listScroll = 0f; }
             y += 9.5f * U;
 

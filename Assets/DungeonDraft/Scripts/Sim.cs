@@ -26,6 +26,7 @@ namespace DungeonDraft
         Text,        // floating text s
         Exit,
         Dodge,       // the hero dodges enemy idx
+        Phase,       // boss idx enters its second phase (s = what changes)
     }
 
     public class Ev
@@ -40,6 +41,7 @@ namespace DungeonDraft
         public List<int> arts;       // FightStart: enemy art ids
         public List<Color> skins;
         public Item item;            // Gear: what was found
+        public List<int> elites;     // FightStart: 1 for elite monsters
     }
 
     public class FloorResult
@@ -48,6 +50,8 @@ namespace DungeonDraft
         public int gold, xp, souls, over;
         public int goldBefore;
         public List<Item> found = new List<Item>();
+        public int elitesKilled, events, legendaries;
+        public List<string> bosses = new List<string>();
         public string killer;
     }
 
@@ -62,6 +66,12 @@ namespace DungeonDraft
             public bool undead;
             public int art;
             public Color skin;
+            public string[] traits;     // elite traits (null = ordinary)
+            public int shieldHits, attacks, summonEvery, drainMul = 1;
+            public bool phase2, exploded;
+            public float atkMul = 1f;
+            public int regen;
+            public bool Has(string t) => traits != null && System.Array.IndexOf(traits, t) >= 0;
         }
 
         readonly RunState run;
@@ -244,8 +254,8 @@ namespace DungeonDraft
                     result.gold += over * 4;
                     result.souls += over;
                 }
-                result.souls += 1 + run.floor / 2;
-                if (run.floor >= GameInfo.Floors) { result.victory = true; result.souls += 10; }
+                result.souls += 1 + (run.ActFloor - 1) / 2 + (run.Act - 1) * 2 + run.Cycle * 3;
+                if (run.floor >= run.MaxFloor) { result.victory = true; result.souls += 30; }
             }
             result.souls = Mathf.RoundToInt(result.souls * run.soulMul);
             run.souls += result.souls;
@@ -268,13 +278,74 @@ namespace DungeonDraft
                         E(EvKind.Text, 0, "Nest!");
                     }
                     if (card.mon.mimic && !run.HasFx("lantern")) E(EvKind.Text, 0, "It's a Mimic!");
-                    Fight(foes, card.name, nest);
+                    Fight(foes, card.name, nest, Elites.Roll(run, at));
                     break;
                 }
                 case CardType.Treasure: Treasure(card); break;
                 case CardType.Support: Support(card); break;
                 case CardType.Trap: Trap(card); break;
                 case CardType.Curse: Curse(card); break;
+                case CardType.Event: Event(card); break;
+            }
+        }
+
+        /// <summary>Event rooms: the hero decides by personality.</summary>
+        void Event(CardDef c)
+        {
+            var p = run.H.pers;
+            bool bold = p == Personality.Greedy || p == Personality.Reckless || p == Personality.Curious;
+            result.events++;
+            switch (c.id)
+            {
+                case "gambler":
+                    if (!bold) { E(EvKind.Text, 0, "Walks past the gambler"); break; }
+                    if (run.gold < 10) { E(EvKind.Text, 0, "Can't afford the bet"); break; }
+                    Gold(-10, "A 10 gold bet");
+                    if (rng.NextDouble() < 0.5) Gold(25, "Won the bet!");
+                    else E(EvKind.Text, 0, "Lost the bet");
+                    break;
+                case "wishing_well":
+                    if (run.gold < 5) { E(EvKind.Text, 0, "No coins to wish with"); break; }
+                    Gold(-5, "A coin for the well");
+                    switch (rng.Next(3))
+                    {
+                        case 0: atkBuff += 2; E(EvKind.Buff, 2, "Wish: +2 ATK"); break;
+                        case 1: Heal(Mathf.CeilToInt(run.MaxHp * 0.25f)); break;
+                        default: run.baseMaxHp += 3; run.hp += 3; E(EvKind.Buff, 3, "Wish: +3 Max HP"); break;
+                    }
+                    break;
+                case "cursed_chest":
+                {
+                    if (!bold) { E(EvKind.Text, 0, "Leaves the cursed chest alone"); break; }
+                    Found(Items.Roll(run, meta, rng, 2, 4));
+                    string[] curses = { "haunted_corridor", "cursed_idol", "darkness" };
+                    var cu = curses[rng.Next(curses.Length)];
+                    run.deck.Add(cu);
+                    E(EvKind.Text, 0, "Cursed: " + Db.Cards[cu].name + " joins your deck");
+                    break;
+                }
+                case "ambush":
+                {
+                    E(EvKind.Text, 0, "Ambush!");
+                    var m = Db.Cards[Db.ForAct("goblin_den", run.Act)];
+                    if (!Fight(new List<CardDef> { m, m }, "Ambush")) return;
+                    Found(Items.Roll(run, meta, rng, 1, 3));
+                    break;
+                }
+                case "blood_altar":
+                    if (p != Personality.Reckless && p != Personality.Curious) { E(EvKind.Text, 0, "Refuses the blood altar"); break; }
+                    run.baseMaxHp = Mathf.Max(5, run.baseMaxHp - 4);
+                    run.baseAtk += 1;
+                    run.ClampHp();
+                    E(EvKind.Buff, 1, "Blood pact: +1 ATK, -4 Max HP");
+                    break;
+                case "lost_adventurer":
+                    if (p == Personality.Greedy) { Gold(10, "Robbed the adventurer"); break; }
+                    if (p == Personality.Reckless) { E(EvKind.Text, 0, "Ignores the adventurer"); break; }
+                    if (run.gold < 5) { E(EvKind.Text, 0, "Nothing to give him"); break; }
+                    Gold(-5, "Helped the adventurer");
+                    Found(Items.Roll(run, meta, rng, 1, 3));
+                    break;
             }
         }
 
@@ -317,6 +388,7 @@ namespace DungeonDraft
         {
             bool kept = run.Stash(it);
             result.found.Add(it);
+            if (it.R == Rarity.Legendary) result.legendaries++;
             var e = E(EvKind.Gear, kept ? 0 : Items.Shards(it), Items.Name(it));
             e.item = it;
             e.b = kept ? 1 : 0;
@@ -328,7 +400,7 @@ namespace DungeonDraft
             {
                 case "campfire":
                     if (board.HasCombo(combos, at, ComboKind.Bonfire)) Heal(run.MaxHp, true);
-                    else Heal(Mathf.CeilToInt(run.MaxHp * (run.HasPerk("medic") ? 0.5f : 0.3f)));
+                    else Heal(Mathf.CeilToInt(run.MaxHp * (run.HasPerk("medic") ? 0.35f : 0.2f)));
                     break;
                 case "shrine": atkBuff += 2; E(EvKind.Buff, 2, "+2 ATK"); break;
                 case "library": run.extraDraw += 2; E(EvKind.Buff, 0, "+2 cards next floor"); break;
@@ -400,21 +472,27 @@ namespace DungeonDraft
         Foe MakeFoe(MonsterDef m, bool scale)
         {
             int f = run.floor - 1;
+            float hpScale = scale ? 1f + HpK * f + HpK2 * f * f : 1f;
+            hpScale *= 1f + 0.5f * run.Cycle;     // each lap of the Endless Abyss
             var foe = new Foe
             {
                 def = m, name = m.name,
                 // monsters keep pace with the gear the hero finds (item level follows the floor)
-                max = scale ? Mathf.RoundToInt(m.hp * (1f + HpK * f + HpK2 * f * f)) : m.hp,
-                atk = m.atk + (scale ? (m.count > 1 ? Mathf.RoundToInt(f * AtkK * 0.6f) : Mathf.RoundToInt(f * AtkK)) : 0),
+                max = Mathf.RoundToInt(m.hp * hpScale),
+                atk = m.atk + (scale ? (m.count > 1 ? Mathf.RoundToInt(f * AtkK * 0.6f) : Mathf.RoundToInt(f * AtkK)) : 0) + run.Cycle * 4,
                 def_ = m.def + (scale ? Mathf.RoundToInt(f * DefK) : 0),
                 spd = m.spd, undead = m.undead, art = m.art, skin = m.skin,
+                summonEvery = m.summonEvery, regen = m.regen,
             };
-            // Ascension
-            bool boss = m.summonEvery > 0 || m.drain > 0;
+            bool boss = m.bossKind != null;
             float hpMul = 1f + (run.Asc(1) ? 0.1f : 0f) + (run.Asc(9) ? 0.15f : 0f) + (boss && run.Asc(5) ? 0.25f : 0f);
-            // the second half of the dungeon (after the Warden) hits harder
-            if (scale && run.floor > 5) { foe.max = Mathf.RoundToInt(foe.max * Act2Hp); foe.atk += Act2Atk; }
-            if (boss) { foe.max = Mathf.RoundToInt(foe.max * BossHp); foe.atk += Mathf.RoundToInt(BossAtk * (run.floor >= 10 ? 1.5f : 1f)); }
+            if (boss)
+            {
+                // the first boss is a gentle wall; each later one hits harder
+                int bi = Mathf.Max(0, (run.floor - 1) / 5);          // 0 on floor 5, 5 on floor 30
+                foe.max = Mathf.RoundToInt(foe.max * (BossHp + 0.15f * bi));
+                foe.atk += Mathf.RoundToInt(BossAtk * (run.Act - 1)) + bi / 2;
+            }
             foe.max = Mathf.Max(1, Mathf.RoundToInt(foe.max * hpMul));
             if (run.Asc(4)) foe.atk += 1;
             if (boss && run.Asc(10)) foe.atk += 1;
@@ -422,22 +500,39 @@ namespace DungeonDraft
             return foe;
         }
 
+        void MakeElite(Foe fo, string[] traits)
+        {
+            int f = run.floor - 1;
+            fo.traits = traits;
+            fo.name = string.Join(" ", traits) + " " + fo.name;
+            fo.max = Mathf.RoundToInt(fo.max * EliteHp);
+            fo.hp = fo.max;
+            fo.atk += 1 + f / 6;
+            if (fo.Has("Armored")) fo.def_ += 2 + f / 5;
+            if (fo.Has("Shielded")) fo.shieldHits = 1;
+            if (fo.Has("Summoner")) fo.summonEvery = 3;
+        }
+
         /// <summary>Armour soaks damage, but at least 30% of a hit always gets through (stacked DEF can't make you immune).</summary>
         public static int Hit(int atk, int def) => Mathf.Max(1, Mathf.Max(atk - def, Mathf.CeilToInt(atk * ArmourFloor)));
         public static float ArmourFloor = 0.3f;
 
-        public static float Act2Hp = 1.3f; public static int Act2Atk = 3;
-        public static float HpK = 0.3f, HpK2 = 0.04f, AtkK = 1.15f, DefK = 0.35f, BossHp = 1.35f, BossAtk = 2f;
+        public static float HpK = 0.3f, HpK2 = 0.016f, AtkK = 1.1f, DefK = 0.3f, BossHp = 0.85f, BossAtk = 2f, EliteHp = 1.6f;
 
         /// <summary>Returns true if the hero survives.</summary>
-        bool Fight(List<CardDef> rooms, string title, bool nest = false)
+        bool Fight(List<CardDef> rooms, string title, bool nest = false, string[] elite = null)
         {
             var foes = new List<Foe>();
             int xp = 0, gold = 0;
             bool gearDrop = false;
             foreach (var room in rooms)
             {
-                for (int k = 0; k < room.mon.count; k++) foes.Add(MakeFoe(room.mon, room.type != CardType.Boss));
+                for (int k = 0; k < room.mon.count; k++)
+                {
+                    var fo = MakeFoe(room.mon, true);
+                    if (k == 0 && room == rooms[0] && elite != null && room.type != CardType.Boss) { MakeElite(fo, elite); gearDrop = true; xp += room.mon.xp; gold += room.mon.gold; }
+                    foes.Add(fo);
+                }
                 xp += room.mon.xp * room.mon.count;
                 gold += room.mon.gold * room.mon.count;
                 gearDrop |= room.mon.dropsGear;
@@ -460,7 +555,11 @@ namespace DungeonDraft
             start.hps = new List<int>();
             start.arts = new List<int>();
             start.skins = new List<Color>();
-            foreach (var fo in foes) { start.names.Add(fo.name); start.hps.Add(fo.hp); start.arts.Add(fo.art); start.skins.Add(fo.skin); }
+            start.elites = new List<int>();
+            foreach (var fo in foes) { start.names.Add(fo.name); start.hps.Add(fo.hp); start.arts.Add(fo.art); start.skins.Add(fo.skin); start.elites.Add(fo.traits != null ? 1 : 0); }
+            int spdBefore = spdBuff;
+            foreach (var fo in foes)
+                if (fo.def.bossKind == "frost") { spdBuff -= 2; E(EvKind.Text, 0, "Frozen: -2 SPD"); }
             if (spikes) E(EvKind.Text, 0, "Spiked!");
             if (gas) E(EvKind.Text, 0, "Weakened by gas");
 
@@ -495,6 +594,7 @@ namespace DungeonDraft
                 if (heroFirst)
                 {
                     HeroTurn(foes, round, ally);
+                    if (Blast()) return false;
                     if (AllDead(foes)) break;
                     if (FoesTurn(foes, round)) return false;
                 }
@@ -502,8 +602,10 @@ namespace DungeonDraft
                 {
                     if (FoesTurn(foes, round)) return false;
                     HeroTurn(foes, round, ally);
+                    if (Blast()) return false;
                 }
             }
+            spdBuff = spdBefore;
             if (!AllDead(foes))
             {
                 // stalemate guard: the hero wins a very long fight by exhaustion of the monsters
@@ -511,6 +613,8 @@ namespace DungeonDraft
             }
 
             run.kills += foes.Count;
+            foreach (var fo in foes) if (fo.traits != null) result.elitesKilled++;
+            foreach (var room in rooms) if (room.type == CardType.Boss) result.bosses.Add(room.id);
             E(EvKind.FightWon, 0, title);
             Gold(gold);
             Xp(xp);
@@ -534,7 +638,30 @@ namespace DungeonDraft
         static bool AllDead(List<Foe> foes) { foreach (var f in foes) if (f.hp > 0) return false; return true; }
 
         bool firstBlow, backstab;
-        int rage, blocks, manaShield;
+        int rage, blocks, manaShield, pendingBlast;
+
+        /// <summary>Explosive elites that died this turn go off now. Returns true if the hero died.</summary>
+        bool Blast()
+        {
+            if (pendingBlast <= 0) return false;
+            int b = pendingBlast;
+            pendingBlast = 0;
+            return Hurt(b, "Explosion");
+        }
+
+        void Summon(List<Foe> foes, ref int i, Foe from, int art, string name, int hp, int atk)
+        {
+            if (foes.Count >= 6) return;
+            var sk = new Foe
+            {
+                def = new MonsterDef { name = name, hp = hp, atk = atk, def = 0, spd = 1, undead = from.undead, art = art, skin = from.skin },
+                name = name, hp = hp, max = hp, atk = atk, def_ = 0, spd = 1, undead = from.undead, art = art, skin = from.skin,
+            };
+            foes.Insert(0, sk);
+            i++; // the summoner moved one place down
+            var e = E(EvKind.Summon, art, sk.name);
+            e.b = hp;
+        }
 
         void HeroTurn(List<Foe> foes, int round, bool ally)
         {
@@ -563,6 +690,13 @@ namespace DungeonDraft
         void HeroStrike(List<Foe> foes, int target)
         {
             var fo = foes[target];
+            if (fo.shieldHits > 0)
+            {
+                fo.shieldHits--;
+                var sh = E(EvKind.HeroHit, 0, "shielded");
+                sh.idx = target; sh.b = fo.hp;
+                return;
+            }
             int atk = Atk + rage;
             if (run.hero == "barbarian" && (run.hp * 2 < run.MaxHp || run.SetCount("bloodfury") >= 4)) atk = Mathf.RoundToInt(atk * 1.5f);
             int dmg = Hit(atk, fo.def_);
@@ -602,6 +736,7 @@ namespace DungeonDraft
             {
                 fo.hp = 0;
                 E(EvKind.EnemyDie).idx = target;
+                if (fo.Has("Explosive") && !fo.exploded) { fo.exploded = true; pendingBlast += Mathf.Max(1, fo.max / 4); E(EvKind.Text, 0, "It explodes!"); }
             }
             return e;
         }
@@ -625,8 +760,16 @@ namespace DungeonDraft
                     E(EvKind.Dodge, 0, "Dodge!").idx = i;
                     continue;
                 }
-                int effDef = Mathf.RoundToInt(Def * (1f - fo.def.pierce));
-                int dmg = Hit(fo.atk, effDef);
+                fo.attacks++;
+                string kind = fo.def.bossKind;
+                float atkF = fo.atk * fo.atkMul;
+                if (fo.Has("Enraged") && fo.hp * 2 < fo.max) atkF *= 1.5f;
+                float pierce = fo.def.pierce;
+                bool big = false;
+                if (kind == "frost" && fo.attacks % (fo.phase2 ? 2 : 3) == 0) { atkF *= 2f; big = true; }
+                if (kind == "breath" && round % 3 == 0) { atkF *= 2.5f; pierce = Mathf.Max(pierce, 0.5f); big = true; E(EvKind.Text, 0, "Fire breath!"); }
+                int effDef = Mathf.RoundToInt(Def * (1f - pierce));
+                int dmg = Hit(Mathf.RoundToInt(atkF), effDef);
                 if (manaShield > 0)
                 {
                     int soak = Mathf.Min(manaShield, dmg);
@@ -637,6 +780,13 @@ namespace DungeonDraft
                 run.hp -= dmg;
                 var e = E(EvKind.EnemyHit, dmg);
                 e.idx = i;
+                if (big) e.s = "big";
+                if (fo.Has("Vampiric") && fo.hp < fo.max)
+                {
+                    fo.hp = Mathf.Min(fo.max, fo.hp + Mathf.Max(1, dmg / 2));
+                    var vh = E(EvKind.EnemyHeal, dmg / 2, "Vampiric");
+                    vh.idx = i; vh.b = fo.hp;
+                }
                 if (fo.def.poison && Poisoned()) run.poison = Mathf.Max(run.poison, 3);
                 if (run.Thorns > 0 && run.hp > 0)
                 {
@@ -645,30 +795,51 @@ namespace DungeonDraft
                 }
                 if (fo.def.drain > 0)
                 {
-                    run.hp -= fo.def.drain;
-                    fo.hp = Mathf.Min(fo.max, fo.hp + fo.def.drain);
-                    var d = E(EvKind.EnemyHeal, fo.def.drain, "Drain");
+                    int dr = fo.def.drain * fo.drainMul;
+                    run.hp -= dr;
+                    fo.hp = Mathf.Min(fo.max, fo.hp + dr);
+                    var d = E(EvKind.EnemyHeal, dr, "Drain");
                     d.idx = i;
                     d.b = fo.hp;
                 }
                 if (run.hp <= 0 && Dies(fo.name)) return true;
-                if (fo.def.regen > 0 && fo.hp < fo.max)
+                if (kind == "spores" && i == foes.IndexOf(fo))
                 {
-                    fo.hp = Mathf.Min(fo.max, fo.hp + fo.def.regen);
-                    var h = E(EvKind.EnemyHeal, fo.def.regen);
+                    int sp = 1 + (run.floor - 1) / 8;
+                    if (Hurt(sp, "Spores")) return true;
+                }
+                if (fo.regen > 0 && fo.hp < fo.max)
+                {
+                    fo.hp = Mathf.Min(fo.max, fo.hp + fo.regen);
+                    var h = E(EvKind.EnemyHeal, fo.regen);
                     h.idx = i;
                     h.b = fo.hp;
                 }
-                if (fo.def.summonEvery > 0 && round % fo.def.summonEvery == 0 && foes.Count < 6)
+                if (fo.summonEvery > 0 && round % fo.summonEvery == 0 && foes.Count < 6)
                 {
-                    var sk = new Foe
+                    if (fo.def.bossKind != null) Summon(foes, ref i, fo, fo.def.summonArt, fo.def.summonName, 5 + (run.floor - 1), 3 + (run.floor - 1) / 2);
+                    else Summon(foes, ref i, fo, fo.art, "Small " + fo.def.name, Mathf.Max(2, fo.max * 2 / 5), Mathf.Max(1, fo.atk - 1));
+                }
+                // bosses change tactics at half HP
+                if (kind != null && !fo.phase2 && fo.hp > 0 && fo.hp * 2 <= fo.max)
+                {
+                    fo.phase2 = true;
+                    string what = "";
+                    switch (kind)
                     {
-                        def = new MonsterDef { name = "Risen Skeleton", hp = 5, atk = 3, def = 0, spd = 1, undead = true, art = 2, skin = Pal.H("E4DFCF") },
-                        name = "Risen Skeleton", hp = 5, max = 5, atk = 3, def_ = 0, spd = 1, undead = true, art = 2, skin = Pal.H("E4DFCF"),
-                    };
-                    foes.Insert(0, sk);
-                    i++; // the boss moved one place down
-                    E(EvKind.Summon, 0, sk.name);
+                        case "warden": fo.summonEvery = 2; fo.atk += 2; what = "The Warden roars: skeletons rise faster"; break;
+                        case "lich":
+                            fo.drainMul = 2; what = "The Lich King draws on the dead";
+                            Summon(foes, ref i, fo, 10, "Risen Skeleton", 5 + (run.floor - 1), 3 + (run.floor - 1) / 2);
+                            Summon(foes, ref i, fo, 10, "Risen Skeleton", 5 + (run.floor - 1), 3 + (run.floor - 1) / 2);
+                            break;
+                        case "spores": fo.summonEvery = 2; what = "The spores thicken"; break;
+                        case "enrage": fo.atkMul = 1.5f; what = "The demon rages: +50% ATK"; break;
+                        case "frost": fo.hp = Mathf.Min(fo.max, fo.hp + fo.max / 5); what = "The Yeti King howls and heals"; break;
+                        case "breath": fo.atkMul = 1.3f; fo.regen = 3; what = "The dragon's scales glow: +30% ATK"; break;
+                    }
+                    var ph = E(EvKind.Phase, fo.hp, what);
+                    ph.idx = i; ph.b = fo.hp;
                 }
             }
             return false;

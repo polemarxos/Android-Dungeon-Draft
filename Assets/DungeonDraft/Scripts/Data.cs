@@ -7,7 +7,9 @@ namespace DungeonDraft
     {
         public const string Name = "Dungeon Draft";
         public const string Tagline = "Build the dungeon. Hope your hero survives it.";
-        public const int Floors = 10;
+        public const int Floors = 30;            // a full run: three acts of ten floors
+        public const int FloorsPerAct = 10;
+        public static readonly string[] Acts = { "The Crypt", "The Sewers", "The Ice Caves" };
         public const int GridW = 3, GridH = 5;
         public static readonly Vector2Int Entrance = new Vector2Int(1, 0);
         public static readonly Vector2Int Exit = new Vector2Int(1, 4);
@@ -16,7 +18,7 @@ namespace DungeonDraft
         public const int MaxAscension = 10;
     }
 
-    public enum CardType { Monster, Treasure, Support, Trap, Curse, Boss }
+    public enum CardType { Monster, Treasure, Support, Trap, Curse, Boss, Event }
 
     public enum Personality { Greedy, Cautious, Reckless, Righteous, Curious }
 
@@ -31,6 +33,9 @@ namespace DungeonDraft
         public float pierce;       // fraction of hero DEF ignored (1 = all)
         public int drain;          // HP drained from the hero each round (heals the monster)
         public int summonEvery;    // raises a skeleton every N rounds
+        public string bossKind;    // boss rules and second phase: warden, lich, spores, enrage, frost, breath
+        public int summonArt = 10; // what it raises (art id)
+        public string summonName = "Risen Skeleton";
         public int xp, gold;
         public bool dropsGear;
         public Color skin;
@@ -46,6 +51,7 @@ namespace DungeonDraft
         public int unlock;         // Souls to unlock (0 = available from the start)
         public int weight = 10;    // draft weight
         public bool boss;
+        public int act;            // monster rooms belong to an act (1-3); 0 = any act
 
         public bool IsMonster => mon != null;
         public bool IsUndead => mon != null && mon.undead;
@@ -136,6 +142,7 @@ namespace DungeonDraft
                 case CardType.Support: return Pal.H("3FA66B");
                 case CardType.Trap: return Pal.H("8E8E9A");
                 case CardType.Curse: return Pal.H("8E44AD");
+                case CardType.Event: return Pal.H("2E9CC0");
                 default: return Pal.H("FF5A1F");
             }
         }
@@ -149,6 +156,7 @@ namespace DungeonDraft
                 case CardType.Support: return "Support";
                 case CardType.Trap: return "Trap";
                 case CardType.Curse: return "Curse";
+                case CardType.Event: return "Event";
                 default: return "Boss";
             }
         }
@@ -162,6 +170,34 @@ namespace DungeonDraft
                 case Rarity.Epic: return Pal.H("B565F0");
                 default: return Pal.H("FFC23A");
             }
+        }
+
+        /// <summary>Act II/III monster rooms: what each Crypt monster card turns into when the hero reaches that act.</summary>
+        public static readonly Dictionary<string, string[]> ActSwap = new Dictionary<string, string[]>();
+
+        static void A(int act, string from, string id, string name, int cost, string text, MonsterDef mon)
+        {
+            var src = Cards[from];
+            C(id, name, CardType.Monster, cost, text, mon, src.unlock, src.weight);
+            Cards[id].act = act;
+            if (!ActSwap.TryGetValue(from, out var sw)) ActSwap[from] = sw = new string[4];
+            sw[act] = id;
+            ActSwap[id] = sw;   // so a card can be followed from any act
+            Unlocked[id] = from;
+        }
+
+        /// <summary>Act cards count as unlocked when their Crypt card is.</summary>
+        public static readonly Dictionary<string, string> Unlocked = new Dictionary<string, string>();
+
+        /// <summary>The version of a card for an act (monster rooms change with the act; other cards stay).</summary>
+        public static string ForAct(string id, int act)
+        {
+            if (ActSwap.TryGetValue(id, out var sw) && act >= 1 && act <= 3)
+            {
+                if (act == 1) { foreach (var kv in ActSwap) if (kv.Value == sw && Cards[kv.Key].act == 1) return kv.Key; return id; }
+                return sw[act] ?? id;
+            }
+            return id;
         }
 
         static void C(string id, string name, CardType type, int cost, string text, MonsterDef mon = null, int unlock = 0, int weight = 10)
@@ -193,6 +229,48 @@ namespace DungeonDraft
             C("wraith_gate", "Wraith Gate", CardType.Monster, 3, "Undead. Its touch ignores the hero's DEF.",
                 new MonsterDef { name = "Wraith", hp = 12, atk = 4, def = 0, spd = 4, undead = true, pierce = 1f, xp = 8, gold = 10, skin = Pal.H("5B6B9A"), art = 7 }, unlock: 10, weight: 7);
 
+            foreach (var id in new[] { "rat_nest", "goblin_den", "skeleton_crypt", "spider_lair", "ghoul_pit", "orc_barracks", "wraith_gate" }) Cards[id].act = 1;
+
+            // ---------- Act II: the Sewers (these replace the Crypt's monster rooms in your deck) ----------
+            A(2, "rat_nest", "bee_hive", "Armabee Hive", 1, "3 armoured bees attack together, fast.",
+                new MonsterDef { name = "Armabee", hp = 4, atk = 2, def = 0, spd = 6, count = 3, xp = 3, gold = 4, skin = Pal.H("E8B040"), art = 11 });
+            A(2, "goblin_den", "mush_grove", "Mushroom Grove", 2, "A spore-spitting mushroom. Its bite poisons.",
+                new MonsterDef { name = "Mushnub", hp = 9, atk = 3, def = 0, spd = 3, poison = true, xp = 5, gold = 6, skin = Pal.H("C84A4A"), art = 12 });
+            A(2, "skeleton_crypt", "squid_pool", "Squidle Pool", 2, "Tentacles from the water. Drains 1 HP a round.",
+                new MonsterDef { name = "Squidle", hp = 11, atk = 3, def = 1, spd = 2, drain = 1, xp = 6, gold = 6, skin = Pal.H("8A6AE0"), art = 13 });
+            A(2, "spider_lair", "blob_pit", "Blob Pit", 2, "Two pink blobs that heal 1 HP a round.",
+                new MonsterDef { name = "Pink Blob", hp = 6, atk = 2, def = 0, spd = 4, count = 2, regen = 1, xp = 4, gold = 4, skin = Pal.H("F08AC0"), art = 14 });
+            A(2, "ghoul_pit", "glub_bog", "Glub Bog", 3, "A bloated glub. Heals 3 HP every round.",
+                new MonsterDef { name = "Glub", hp = 15, atk = 4, def = 1, spd = 2, regen = 3, xp = 8, gold = 8, skin = Pal.H("4AB880"), art = 15 });
+            A(2, "orc_barracks", "golem_works", "Golem Works", 4, "A little stone golem. Very high DEF.",
+                new MonsterDef { name = "Goleling", hp = 18, atk = 5, def = 4, spd = 1, xp = 10, gold = 12, skin = Pal.H("8A8A90"), art = 16 });
+            A(2, "wraith_gate", "drowned_ghosts", "Drowned Ghost", 3, "Undead. Its touch ignores the hero's DEF.",
+                new MonsterDef { name = "Drowned Ghost", hp = 12, atk = 4, def = 0, spd = 4, undead = true, pierce = 1f, xp = 8, gold = 10, skin = Pal.H("8FD8E8"), art = 17 });
+
+            // ---------- Act III: the Ice Caves ----------
+            A(3, "rat_nest", "birb_flock", "Birb Flock", 1, "3 angry birbs swoop together.",
+                new MonsterDef { name = "Birb", hp = 5, atk = 2, def = 0, spd = 6, count = 3, xp = 3, gold = 4, skin = Pal.H("6AB8E8"), art = 18 });
+            A(3, "goblin_den", "ninja_den", "Ninja Hideout", 2, "A ninja. Very fast.",
+                new MonsterDef { name = "Ninja", hp = 10, atk = 4, def = 0, spd = 7, xp = 6, gold = 7, skin = Pal.H("2A2A34"), art = 19 });
+            A(3, "skeleton_crypt", "frozen_crypt", "Frozen Crypt", 2, "Undead. A skeleton frozen in ice, tougher than most.",
+                new MonsterDef { name = "Frozen Skeleton", hp = 12, atk = 4, def = 2, spd = 2, undead = true, xp = 6, gold = 6, skin = Pal.H("B8E0F0"), art = 27 });
+            A(3, "spider_lair", "alpaka_herd", "Alpaking Herd", 2, "Two woolly alpakings. They kick hard.",
+                new MonsterDef { name = "Alpaking", hp = 10, atk = 3, def = 1, spd = 3, count = 2, xp = 5, gold = 5, skin = Pal.H("F0E8D8"), art = 20 });
+            A(3, "ghoul_pit", "tribal_camp", "Tribal Camp", 3, "A tribal hunter. Heals 2 HP every round.",
+                new MonsterDef { name = "Tribal", hp = 16, atk = 4, def = 1, spd = 3, regen = 2, xp = 8, gold = 9, skin = Pal.H("B07A4A"), art = 21 });
+            A(3, "orc_barracks", "yeti_cave", "Yeti Cave", 4, "A huge yeti. Hits like an avalanche.",
+                new MonsterDef { name = "Yeti", hp = 22, atk = 6, def = 2, spd = 1, xp = 11, gold = 13, skin = Pal.H("E8F0F8"), art = 22 });
+            A(3, "wraith_gate", "demon_gate", "Demon Gate", 3, "A fire demon. Ignores half the hero's DEF.",
+                new MonsterDef { name = "Demon", hp = 14, atk = 5, def = 0, spd = 4, pierce = 0.5f, xp = 9, gold = 11, skin = Pal.H("D83A2A"), art = 23 });
+
+            // ---------- Event rooms (the hero decides by personality) ----------
+            C("gambler", "Gambler's Table", CardType.Event, 1, "Event. A stranger bets 10 gold on a coin toss. Greedy, Reckless and Curious heroes play.", weight: 6);
+            C("wishing_well", "Wishing Well", CardType.Event, 0, "Event. Toss in 5 gold for a random blessing.", weight: 6);
+            C("cursed_chest", "Cursed Chest", CardType.Event, 2, "Event. Rare-or-better loot, but a curse joins your deck. Cautious and Righteous heroes leave it.", weight: 5);
+            C("ambush", "Ambush", CardType.Event, 3, "Event. Looks quiet. Two monsters jump out; they drop an item.", weight: 5);
+            C("blood_altar", "Blood Altar", CardType.Event, 1, "Event. Give 4 Max HP for +1 ATK for the run. Reckless and Curious heroes accept.", weight: 5);
+            C("lost_adventurer", "Lost Adventurer", CardType.Event, 0, "Event. Kind heroes give 5 gold and get an item. The Rogue robs him instead.", weight: 5);
+
             // ---------- Treasure ----------
             C("coin_cache", "Coin Cache", CardType.Treasure, 0, "+8 gold.");
             C("vault", "Vault", CardType.Treasure, 1, "+20 gold, but a trap inside does 3 damage.");
@@ -201,7 +279,7 @@ namespace DungeonDraft
             C("gem_vein", "Gem Vein", CardType.Treasure, 0, "+3 gold for every monster room next to it.", unlock: 10, weight: 7);
 
             // ---------- Support ----------
-            C("campfire", "Campfire", CardType.Support, 0, "Heal 30% of Max HP. Next to the exit on a boss floor: full heal.");
+            C("campfire", "Campfire", CardType.Support, 0, "Heal 20% of Max HP. Next to the exit on a boss floor: full heal.");
             C("shrine", "Shrine", CardType.Support, 0, "+2 ATK for this floor. Upgrades the gear of a neighbouring Armory.");
             C("library", "Library", CardType.Support, 0, "Draw 2 extra cards next floor. Neighbouring undead rooms drop a spell scroll (10 damage).", weight: 8);
             C("fountain", "Fountain", CardType.Support, 0, "Full heal. Used up afterwards: it leaves your deck.", unlock: 15, weight: 4);
@@ -220,15 +298,23 @@ namespace DungeonDraft
             C("darkness", "Darkness", CardType.Curse, 2, "Curse. The hero picks forks at random this floor; walking through it also costs 2 SPD.", weight: 0);
 
             // ---------- Bosses (placed at the exit automatically) ----------
-            C("boss_warden", "Bone Warden", CardType.Boss, 0, "Boss. Undead. Raises a skeleton every 3 rounds.",
-                new MonsterDef { name = "Bone Warden", hp = 34, atk = 5, def = 2, spd = 2, undead = true, summonEvery = 3, xp = 20, gold = 40, dropsGear = true, skin = Pal.H("D9D2BC"), art = 8 }, weight: 0);
-            C("boss_lich", "Lich King", CardType.Boss, 0, "Boss. Undead. Drains 2 HP a round and ignores half your DEF.",
-                new MonsterDef { name = "Lich King", hp = 62, atk = 8, def = 2, spd = 3, undead = true, drain = 2, pierce = 0.5f, xp = 40, gold = 80, skin = Pal.H("6E5AA8"), art = 9 }, weight: 0);
+            C("boss_warden", "Bone Warden", CardType.Boss, 0, "Boss. Undead. Raises a skeleton every 3 rounds. At half HP: every 2 rounds, and hits harder.",
+                new MonsterDef { name = "Bone Warden", hp = 26, atk = 4, def = 2, spd = 2, undead = true, summonEvery = 3, bossKind = "warden", xp = 20, gold = 40, dropsGear = true, skin = Pal.H("D9D2BC"), art = 8 }, weight: 0);
+            C("boss_lich", "Lich King", CardType.Boss, 0, "Boss. Undead. Drains 2 HP a round and ignores half your DEF. At half HP: drains double and raises two skeletons.",
+                new MonsterDef { name = "Lich King", hp = 30, atk = 5, def = 2, spd = 3, undead = true, drain = 2, pierce = 0.5f, bossKind = "lich", xp = 40, gold = 80, dropsGear = true, skin = Pal.H("6E5AA8"), art = 9 }, weight: 0);
+            C("boss_mushking", "Mushroom King", CardType.Boss, 0, "Boss. Spores hurt you every round; raises a Mushnub every 3 rounds. At half HP: every 2.",
+                new MonsterDef { name = "Mushroom King", hp = 30, atk = 5, def = 2, spd = 2, summonEvery = 3, summonArt = 12, summonName = "Mushnub", bossKind = "spores", xp = 50, gold = 100, dropsGear = true, skin = Pal.H("C84A4A"), art = 25 }, weight: 0);
+            C("boss_demon", "Sewer Demon", CardType.Boss, 0, "Boss. Ignores half your DEF. At half HP it rages: +50% ATK.",
+                new MonsterDef { name = "Sewer Demon", hp = 32, atk = 6, def = 3, spd = 3, pierce = 0.5f, bossKind = "enrage", xp = 70, gold = 130, dropsGear = true, skin = Pal.H("3A6AD8"), art = 24 }, weight: 0);
+            C("boss_yeti", "Yeti King", CardType.Boss, 0, "Boss. Its frost slows you (-2 SPD); every 3rd blow hits double. At half HP: heals and hits double every 2nd blow.",
+                new MonsterDef { name = "Yeti King", hp = 34, atk = 6, def = 3, spd = 2, bossKind = "frost", xp = 90, gold = 160, dropsGear = true, skin = Pal.H("E8F0F8"), art = 28 }, weight: 0);
+            C("boss_dragon", "Elder Dragon", CardType.Boss, 0, "Final boss. Fire breath every 3rd round (2.5x, ignores half DEF). At half HP: +30% ATK and heals 3 a round.",
+                new MonsterDef { name = "Elder Dragon", hp = 38, atk = 7, def = 4, spd = 4, bossKind = "breath", xp = 150, gold = 250, dropsGear = true, skin = Pal.H("B02030"), art = 26 }, weight: 0);
 
             // ---------- Heroes ----------
             Heroes.Add(new HeroDef
             {
-                id = "rogue", name = "Greedy Rogue", pers = Personality.Greedy, hp = 20, atk = 3, def = 0, spd = 3,
+                id = "rogue", name = "Greedy Rogue", pers = Personality.Greedy, hp = 22, atk = 3, def = 0, spd = 3,
                 text = "Goes for treasure and gold at every fork, even into danger.",
                 passive = "Backstab", passiveText = "The first hit of every fight is a critical hit.",
                 gear = new[] { "", "", "lockpick_gloves", "", "", "", "rusty_dagger", "rusty_dagger" },
@@ -237,7 +323,7 @@ namespace DungeonDraft
             });
             Heroes.Add(new HeroDef
             {
-                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 3, def = 2, spd = 2, unlock = 300,
+                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 28, atk = 3, def = 2, spd = 2, unlock = 300,
                 text = "Goes for healing and shrines, and stays away from monsters when it can.",
                 passive = "Blessing", passiveText = "Heals 15% of max HP after every won fight.",
                 gear = new[] { "", "leather_vest", "", "", "", "", "worn_psalter", "wooden_icon" },
@@ -246,7 +332,7 @@ namespace DungeonDraft
             });
             Heroes.Add(new HeroDef
             {
-                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 28, atk = 4, def = 0, spd = 1, unlock = 500,
+                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 26, atk = 4, def = 0, spd = 1, unlock = 500,
                 text = "Always takes the hardest fight on offer.",
                 passive = "Bloodrage", passiveText = "+50% ATK while below half HP.",
                 gear = new[] { "", "", "", "", "", "", "greataxe", "" },
@@ -276,7 +362,7 @@ namespace DungeonDraft
             Perks.Add(new PerkDef { id = "guard", name = "Guard", text = "+1 DEF", maxPicks = 9 });
             Perks.Add(new PerkDef { id = "swift", name = "Swift", text = "+1 SPD", maxPicks = 9 });
             Perks.Add(new PerkDef { id = "greedy", name = "Gold Sense", text = "+20% gold", maxPicks = 2 });
-            Perks.Add(new PerkDef { id = "medic", name = "Field Medic", text = "Campfires heal 50% instead of 30%" });
+            Perks.Add(new PerkDef { id = "medic", name = "Field Medic", text = "Campfires heal 35% instead of 20%" });
             Perks.Add(new PerkDef { id = "nimble", name = "Nimble", text = "Traps do half damage" });
             Perks.Add(new PerkDef { id = "slayer", name = "Undead Slayer", text = "+2 damage to undead" });
             Perks.Add(new PerkDef { id = "second_wind", name = "Second Wind", text = "Heal 4 after every won fight" });

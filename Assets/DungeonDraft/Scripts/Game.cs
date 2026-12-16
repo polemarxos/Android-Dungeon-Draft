@@ -150,11 +150,11 @@ namespace DungeonDraft
             return b;
         }
 
-        void StartRun(HeroDef h)
+        void StartRun(HeroDef h, string mode = "normal")
         {
             RunState.Clear();
-            run = RunState.New(h, meta);
-            run.tutorial = !meta.tutorialDone && h.id == "rogue";
+            run = RunState.New(h, meta, 0, mode);
+            run.tutorial = !meta.tutorialDone && h.id == "rogue" && mode == "normal";
             meta.runs++;
             meta.Save();
             BeginFloor(true);
@@ -175,6 +175,8 @@ namespace DungeonDraft
         void BeginFloor(bool redraw)
         {
             board = new Board { boss = run.BossId };
+            Diorama.CurrentRun = run;
+            dio.SetAct(run.Act);
             if (redraw) run.DrawHand(meta);
             else RestorePlacements();
             if (redraw && run.tutorial && run.floor == 1)
@@ -295,6 +297,7 @@ namespace DungeonDraft
             run.placed.Clear();
             shownLevel = run.level;
             shownGold = run.gold;
+            killsBefore = run.kills;
             var sim = new Sim(run, board, meta);
             sim.Run(route);
             evs = sim.events;
@@ -370,6 +373,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- update / input
         void Update()
         {
+            TickHitStop();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
             Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
             float top = 1f - HudBottom() / Screen.height;
@@ -556,17 +560,55 @@ namespace DungeonDraft
                     bool boss = e.cell == GameInfo.Exit && board.boss != null;
                     if (!skipping) dio.FightFocus(foes, boss);
                     float extra = skipping ? 0f : HeroBeforeFight(hero, boss);
-                    if (boss) { sfx.Play("roar"); dio.shake = 0.8f; Banner(e.s, "Boss fight"); }
+                    if (boss)
+                    {
+                        // boss intro: the camera swoops in, the name comes up, the boss roars
+                        sfx.Play("roar"); dio.shake = 0.8f;
+                        var bc = Db.Cards[board.boss];
+                        Banner(e.s.ToUpperInvariant(), GameInfo.Acts[Mathf.Clamp(run.Act - 1, 0, 2)] + "  ·  floor " + run.floor);
+                        if (!skipping && foes.Count > 0)
+                        {
+                            var ba = foes[foes.Count - 1];
+                            dio.BossIntro(ba, 2.0f);
+                            if (ba.rig != null) ba.Act(ba.rig.taunt ?? ba.rig.cheer, 1.6f);
+                            Fx.Burst(Mid(ba) + Vector3.up * 0.2f, "summon");
+                            return 2.3f + extra;
+                        }
+                    }
+                    else if (e.elites != null && e.elites.Contains(1) && !skipping)
+                    {
+                        int ei = e.elites.IndexOf(1);
+                        var fa = FoeAt(ei);
+                        Float(Above(fa, 0.8f), "ELITE: " + e.names[ei], Pal.H("FF8A4A"), 1.2f, true);
+                        dio.Punch(0.4f, 0f);
+                        return 0.9f + extra;
+                    }
                     return (boss ? 1.1f : 0.45f) + extra;
                 }
                 case EvKind.HeroHit:
                 {
                     var f = FoeAt(e.idx);
-                    if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); f.Hit(Color.white); Fx.Burst(Mid(f), "hit"); }
+                    if (e.s == "shielded")
+                    {
+                        if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); Fx.Burst(Mid(f), "magic"); }
+                        Float(Above(f) + SideOffset(0.13f), "Shielded!", Pal.H("9FD8FF"), 1.1f);
+                        sfx.Play("hit", 0.5f, 0.6f);
+                        return 0.4f;
+                    }
+                    bool crit = e.s == "crit";
+                    if (f != null)
+                    {
+                        hero.Lunge(f.transform.position - hero.transform.position);
+                        f.Hit(Color.white);
+                        Fx.Burst(Mid(f), crit ? "crit" : "hit");
+                        if (!skipping) Fx.Burst(Mid(f), Impact(f));
+                        if (!skipping && Caster()) Fx.Bolt(hero.HandPos(), Mid(f), run.hero == "cleric" ? Pal.H("FFE89A") : Pal.H("9AB8FF"), 0.18f, null);
+                    }
                     if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
-                    bool big = e.idx < foeMax.Count && e.a * 2 >= foeMax[e.idx] && e.b > 0;
-                    if (big && !skipping) dio.Punch(0.45f, 0f);
-                    Float(Above(f) + SideOffset(0.13f), "-" + e.a, new Color(1f, 0.95f, 0.8f), big ? 1.35f : 1.1f, big);
+                    bool big = crit || (e.idx < foeMax.Count && e.a * 2 >= foeMax[e.idx] && e.b > 0);
+                    if (big && !skipping) { dio.Punch(0.45f, 0f); HitStop(crit ? 0.09f : 0.05f); }
+                    if (crit && !skipping) Flash(new Color(1f, 0.9f, 0.6f, 0.18f));
+                    Float(Above(f) + SideOffset(0.13f), (crit ? "CRIT -" : "-") + e.a, crit ? Pal.H("FFD040") : new Color(1f, 0.95f, 0.8f), big ? 1.35f : 1.1f, big);
                     sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
                     sfx.Play("hit", 0.6f, Random.Range(0.9f, 1.1f));
                     dio.shake = Mathf.Max(dio.shake, 0.15f);
@@ -580,8 +622,19 @@ namespace DungeonDraft
                     string what = e.s ?? "ally";
                     var col = what == "arcane" ? Pal.H("B48CFF") : what == "chain" ? Pal.H("8FD8FF") : what == "thorns" ? Pal.H("9AE07A") : Pal.H("A0D8FF");
                     Float(Above(f, 0.55f), "-" + e.a + " " + what, col, 0.8f);
-                    if (!skipping && what == "arcane" && f != null) Fx.Burst(f.transform.position + Vector3.up * 0.2f, "magic");
+                    if (!skipping && (what == "arcane" || what == "chain") && f != null) Fx.Bolt(hero.HandPos() + Vector3.up * 0.1f, Mid(f), col, what == "chain" ? 0.12f : 0.25f);
                     return 0.25f;
+                }
+                case EvKind.Phase:
+                {
+                    var f = FoeAt(e.idx);
+                    if (e.idx < foeHp.Count) foeHp[e.idx] = e.b;
+                    if (f != null) { f.Hit(Pal.H("FF3010")); if (f.rig != null) f.Act(f.rig.taunt ?? f.rig.cheer, 1.2f); Fx.Burst(Mid(f) + Vector3.up * 0.15f, "summon"); }
+                    Banner("PHASE TWO", e.s);
+                    sfx.Play("roar", 0.8f, 0.85f);
+                    dio.shake = Mathf.Max(dio.shake, 0.6f);
+                    if (!skipping) { dio.Punch(1f, 0.7f); Flash(new Color(1f, 0.2f, 0.1f, 0.35f)); }
+                    return skipping ? 0.2f : 1.4f;
                 }
                 case EvKind.Dodge:
                 {
@@ -606,7 +659,9 @@ namespace DungeonDraft
                         bool light = e.a <= 1;
                         hero.Hit(Pal.H("FF3030"), light);
                         if (att != null && !light) hero.Knock(hero.transform.position - att.transform.position);
-                        if (att != null && att.rig != null && att.rig.attack != null && att.rig.attack.StartsWith("Spellcast")) Fx.Burst(Mid(hero), "summon");
+                        if (att != null && att.rig != null && att.rig.attack != null && att.rig.attack.StartsWith("Spellcast"))
+                        { if (!skipping) Fx.Bolt(att.HandPos(), Mid(hero), Pal.H("B070FF"), 0.22f, "summon"); else Fx.Burst(Mid(hero), "summon"); }
+                        if (!skipping && att != null && att.art == 26 && e.a >= 6) Fx.Bolt(Mid(att) + Vector3.up * 0.25f, Mid(hero), Pal.H("FF7020"), 0.25f, "crit");
                     }
                     Fx.Burst(Mid(hero), "hurt");
                     Float(Above(hero) + SideOffset(-0.13f), "-" + e.a, Pal.H("FF5050"), 1.15f);
@@ -634,10 +689,12 @@ namespace DungeonDraft
                 }
                 case EvKind.Summon:
                 {
-                    var a = dio.SpawnFoe(e.cell, 2, Art.Bone, new Vector3(Random.Range(-0.3f, 0.3f), 0.02f, Random.Range(-0.05f, 0.15f)));
+                    var a = dio.SpawnFoe(e.cell, e.a == 0 ? 2 : e.a, Art.Bone, new Vector3(Random.Range(-0.3f, 0.3f), 0.02f, Random.Range(-0.05f, 0.15f)));
                     a.Face(hero.transform.position - a.transform.position);
+                    if (e.a != 10 && e.a != 12 && e.a != 0) a.baseScale *= 0.7f;   // an elite's smaller copy
                     foes.Insert(0, a);
-                    foeHp.Insert(0, 5); foeMax.Insert(0, 5); foeNames.Insert(0, e.s);
+                    int shp = Mathf.Max(1, e.b);
+                    foeHp.Insert(0, shp); foeMax.Insert(0, shp); foeNames.Insert(0, e.s);
                     Float(Above(a), "Rise!", Pal.H("C0A0FF"), 1f);
                     Fx.Burst(a.transform.position + Vector3.up * 0.05f, "summon");
                     sfx.Play("magic");
@@ -774,9 +831,10 @@ namespace DungeonDraft
                     return hero.Act("Interact", 0.7f) ? 0.3f : 0f;
                 case "gold":
                 case "gear":
-                    if (id == "coin_cache" || id == "vault" || id == "gem_vein" || id == "armory" || id == "relic_altar" || id == "mimic_hall" || id == "merchant")
+                    if (id == "coin_cache" || id == "vault" || id == "gem_vein" || id == "armory" || id == "relic_altar" || id == "mimic_hall" || id == "merchant" || id == "cursed_chest" || id == "gambler" || id == "wishing_well" || id == "lost_adventurer")
                     {
                         hero.Face(room + Vector3.forward * 0.2f - hero.transform.position);
+                        if (id == "vault" || id == "armory" || id == "cursed_chest") dio.RoomAnim(heroCell, "chest", room);
                         if (hero.rig.personality == "rogue" && what == "gold" && hero.Sequence(("PickUp", 0.7f), ("Interact", 0.6f))) return 0.8f;
                         if (hero.Act(what == "gold" ? "PickUp" : "Interact", 0.8f)) return 0.45f;
                     }
@@ -784,10 +842,10 @@ namespace DungeonDraft
                 case "hurt":
                     switch (id)
                     {
-                        case "spike_hall": return hero.Act("Dodge_Forward", 0.6f) ? 0.2f : 0f;
-                        case "collapsing_bridge": return hero.Act("Jump_Full_Short", 0.8f) ? 0.35f : 0f;
+                        case "spike_hall": dio.RoomAnim(heroCell, "spikes", hero.transform.position); return hero.Act("Dodge_Forward", 0.6f) ? 0.2f : 0f;
+                        case "collapsing_bridge": dio.RoomAnim(heroCell, "bridge", hero.transform.position); return hero.Act("Jump_Full_Short", 0.8f) ? 0.35f : 0f;
                         case "pit": return hero.Act("Hit_B", 0.6f) ? 0.15f : 0f;
-                        case "gas_vent": Fx.Burst(Mid(hero), "trap"); return hero.Act("Hit_B", 0.6f) ? 0.15f : 0f;
+                        case "gas_vent": dio.RoomAnim(heroCell, "gas", hero.transform.position); return hero.Act("Hit_B", 0.6f) ? 0.15f : 0f;
                         case "vault":
                         case "relic_altar": return hero.Act("Block_Hit", 0.5f) ? 0.1f : 0f;
                     }
@@ -798,15 +856,55 @@ namespace DungeonDraft
 
         static Vector3 Mid(Actor a) => a == null ? Vector3.zero : a.transform.position + Vector3.up * 0.22f;
 
+        bool Caster()
+        {
+            if (run == null || (run.hero != "wizard" && run.hero != "cleric")) return false;
+            var w = run.Worn(EqSlot.Main);
+            return w != null && !w.Empty && (w.B.slot == ItemSlot.Staff || w.B.slot == ItemSlot.Book || w.B.slot == ItemSlot.OneHand && w.B.icon == "rod");
+        }
+
+        /// <summary>What flies off a monster when it is struck: bone, slime, ichor or blood.</summary>
+        static string Impact(Actor f)
+        {
+            switch (f.art)
+            {
+                case 2: case 8: case 9: case 10: case 27: return "bone";
+                case 0: case 3: case 12: case 14: case 15: case 32: case 35: return "slime";
+                case 7: case 13: case 17: case 24: return "ichor";
+                case 16: case 36: case 11: case 31: return "trap";
+            }
+            return "blood";
+        }
+
+        float hitStopT;
+        /// <summary>A tiny freeze on heavy blows so they land with weight.</summary>
+        void HitStop(float seconds)
+        {
+            if (hitStopT > 0f) return;
+            hitStopT = seconds;
+            hitStopScale = Time.timeScale;
+            Time.timeScale = hitStopScale * 0.05f;
+        }
+
+        void TickHitStop()
+        {
+            if (hitStopT <= 0f) return;
+            hitStopT -= Time.unscaledDeltaTime;
+            if (hitStopT <= 0f) Time.timeScale = hitStopScale;
+        }
+        float hitStopScale = 1f;
+
         void FinishWalk()
         {
             evs = null;
             skipping = false;
             inFight = false;
+            Feats.Record(meta, run, res, killsBefore);
             if (res.died) { EndRun(false); return; }
             if (dio.hero != null) dio.hero.Cheer();
             if (res.victory) { EndRun(true); return; }
-            meta.bestFloor = Mathf.Max(meta.bestFloor, run.floor);
+            if (run.mode == "normal") meta.bestFloor = Mathf.Max(meta.bestFloor, run.floor);
+            CheckFeats();
             meta.Save();
             EnterReward(true);
         }
@@ -862,7 +960,14 @@ namespace DungeonDraft
 
         void Descend()
         {
+            int oldAct = run.Act;
             run.floor++;
+            if (run.Act != oldAct)
+            {
+                int n = run.EnterAct(run.Act);
+                Banner(GameInfo.Acts[run.Act - 1].ToUpperInvariant(), (run.Cycle > 0 ? "Abyss lap " + (run.Cycle + 1) : "Act " + (run.Act == 2 ? "II" : run.Act == 3 ? "III" : "I")) + "  ·  the monsters change");
+                Toast(GameInfo.Acts[run.Act - 1] + (n > 0 ? ": " + n + " monster rooms in your deck changed" : ""));
+            }
             string curse = run.CurseForFloor();
             if (curse != null)
             {
@@ -876,13 +981,29 @@ namespace DungeonDraft
         void EndRun(bool won)
         {
             endWon = won;
+            endMode = run.mode;
             endFloor = run.floor;
             endKiller = res != null ? res.killer : null;
             endSouls = run.souls;
             meta.souls += run.souls;
             meta.totalSouls += run.souls;
-            if (won) { meta.wins++; meta.ascWon = Mathf.Max(meta.ascWon, run.asc); }
-            meta.bestFloor = Mathf.Max(meta.bestFloor, won ? GameInfo.Floors : run.floor);
+            if (run.mode == "normal")
+            {
+                if (won) { meta.wins++; meta.ascWon = Mathf.Max(meta.ascWon, run.asc); if (!meta.winsAs.Contains(run.hero)) meta.winsAs.Add(run.hero); }
+                meta.bestFloor = Mathf.Max(meta.bestFloor, won ? GameInfo.Floors : run.floor);
+            }
+            else if (run.mode == "endless")
+            {
+                meta.endlessBest.Add(run.floor);
+                meta.endlessBest.Sort((a, b) => b.CompareTo(a));
+                if (meta.endlessBest.Count > 5) meta.endlessBest.RemoveRange(5, meta.endlessBest.Count - 5);
+            }
+            else if (run.mode == "daily" && Feats.DailyEntry(meta, run.daily) == null)
+            {
+                meta.dailyLog.Add(run.daily + " " + run.hero + " " + run.floor + " " + run.souls + (won ? " won" : ""));
+                if (meta.dailyLog.Count > 60) meta.dailyLog.RemoveAt(0);
+            }
+            endFeats = Feats.Check(meta, run);
             meta.Save();
             RunState.Clear();
             scr = Scr.End;
@@ -942,11 +1063,20 @@ namespace DungeonDraft
         }
 
         // ---------------------------------------------------------------- camp actions
+        int killsBefore;
+        string endMode = "normal";
+        List<FeatDef> endFeats = new List<FeatDef>();
+
+        void CheckFeats()
+        {
+            foreach (var f in Feats.Check(meta, run)) { Toast("Feat: " + f.name + "  +" + f.souls + " souls"); sfx.Play("level", 0.7f); }
+        }
+
         void Rest()
         {
             if (run.gold < run.HealPrice || run.hp >= run.MaxHp) return;
             run.gold -= run.HealPrice;
-            run.hp = Mathf.Min(run.MaxHp, run.hp + Mathf.CeilToInt(run.MaxHp * 0.3f));
+            run.hp = Mathf.Min(run.MaxHp, run.hp + Mathf.CeilToInt(run.MaxHp * 0.25f));
             sfx.Play("heal");
             run.Save();
         }
@@ -1011,5 +1141,9 @@ namespace DungeonDraft
 
         void Toast(string s) { toast = s; toastT = 2.6f; }
         void Banner(string a, string b) { banner = a; bannerSub = b; bannerT = 2.2f; }
+
+        Color flashCol; float flashT;
+        /// <summary>A brief full-screen colour flash (crits, boss phases).</summary>
+        public void Flash(Color c) { flashCol = c; flashT = 1f; }
     }
 }
