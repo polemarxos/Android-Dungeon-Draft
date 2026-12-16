@@ -152,7 +152,7 @@ namespace DungeonDraft
                     mb.Mat(0.1f);
                     break;
                 }
-                mb.Disc(new Vector3(R(-0.3f, 0.3f), 0.012f, R(0.2f, 0.36f)), R(0.07f, 0.12f), 10, Pal.Glow("3F8A3A", 0.12f));
+                mb.Disc(new Vector3(R(-0.3f, 0.3f), 0.012f, R(0.22f, 0.36f)), R(0.05f, 0.08f), 10, Pal.H("2C4A26"));
                 if (Fx.High && rnd.Next(2) == 0) rm.Fx(new Vector3(R(-0.3f, 0.3f), 0.6f, 0.38f), "drip");
             }
             else if (Act == 3)

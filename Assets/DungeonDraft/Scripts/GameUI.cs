@@ -321,7 +321,13 @@ namespace DungeonDraft
                 float rise = (1f - Mathf.Pow(1f - Mathf.Min(1f, k * 1.5f), 2f)) * 7f * U;
                 float pop = f.t < 0.12f ? Mathf.Lerp(1.5f, 1f, f.t / 0.12f) : 1f;
                 float size = (f.big ? 4.6f : 3.5f) * f.size * pop;
-                Rect r = new Rect(p.x - 30f * U, p.y - rise - 4f * U, 60f * U, 8f * U);
+                // long texts (item names) shrink to fit and stay on screen
+                float est = f.text.Length * size * U * (f.big ? 0.62f : 0.52f);
+                float maxW = Screen.width - 8f * U;
+                if (est > maxW) { size *= maxW / est; est = maxW; }
+                float w = Mathf.Max(60f * U, est + 4f * U);
+                float cx = Mathf.Clamp(p.x, w * 0.5f + 2f * U, Screen.width - w * 0.5f - 2f * U);
+                Rect r = new Rect(cx - w * 0.5f, p.y - rise - 4f * U, w, 8f * U);
                 Txt(r, f.text, size, new Color(f.col.r, f.col.g, f.col.b, a), TextAnchor.MiddleCenter, f.big ? fTitle : fBold, true, false);
             }
         }

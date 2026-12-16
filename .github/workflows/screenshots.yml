@@ -19,7 +19,7 @@ jobs:
   tour:
     name: Screenshot tour
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
           EXE=$(find build/StandaloneLinux64 -maxdepth 1 -type f -name 'DungeonDraft*' ! -name '*.so' | head -1)
           echo "player: $EXE"
           mkdir -p shots
-          timeout 1200 xvfb-run -a -s "-screen 0 720x1560x24" "$EXE" -screen-width 720 -screen-height 1560 -screen-fullscreen 0 -force-glcore -logFile "$PWD/shots/player.log" -ddshots "$PWD/shots" || echo "player exit code $?"
+          timeout 2700 xvfb-run -a -s "-screen 0 720x1560x24" "$EXE" -screen-width 720 -screen-height 1560 -screen-fullscreen 0 -force-glcore -logFile "$PWD/shots/player.log" -ddshots "$PWD/shots" || echo "player exit code $?"
           ls -la shots
 
       - name: Upload screenshots

@@ -579,7 +579,7 @@ namespace DungeonDraft
                     {
                         int ei = e.elites.IndexOf(1);
                         var fa = FoeAt(ei);
-                        Float(Above(fa, 0.8f), "ELITE: " + e.names[ei], Pal.H("FF8A4A"), 1.2f, true);
+                        Float(Above(fa, 0.6f), "Elite!", Pal.H("FF8A4A"), 1.15f, true);
                         dio.Punch(0.4f, 0f);
                         return 0.9f + extra;
                     }
