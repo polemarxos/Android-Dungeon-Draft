@@ -20,9 +20,6 @@ namespace DungeonDraft
 
     public enum Personality { Greedy, Cautious, Reckless }
 
-    public enum Slot { Weapon, Armor, Trinket }
-
-    public enum Rarity { Common, Rare, Epic, Legendary }
 
     public class MonsterDef
     {
@@ -52,16 +49,6 @@ namespace DungeonDraft
 
         public bool IsMonster => mon != null;
         public bool IsUndead => mon != null && mon.undead;
-    }
-
-    public class GearDef
-    {
-        public string id, name, text;
-        public Slot slot;
-        public Rarity rarity;
-        public int atk, def, hp, spd;
-        public int price;
-        public int unlock;
     }
 
     public class HeroDef
@@ -113,9 +100,7 @@ namespace DungeonDraft
     public static class Db
     {
         public static readonly Dictionary<string, CardDef> Cards = new Dictionary<string, CardDef>();
-        public static readonly Dictionary<string, GearDef> Gear = new Dictionary<string, GearDef>();
         public static readonly List<CardDef> CardList = new List<CardDef>();
-        public static readonly List<GearDef> GearList = new List<GearDef>();
         public static readonly List<HeroDef> Heroes = new List<HeroDef>();
         public static readonly List<PerkDef> Perks = new List<PerkDef>();
         public static readonly List<MetaUnlock> Unlocks = new List<MetaUnlock>();
@@ -185,15 +170,10 @@ namespace DungeonDraft
             CardList.Add(c);
         }
 
-        static void G(string id, string name, Slot slot, Rarity r, int atk, int def, int hp, int spd, string text, int price, int unlock = 0)
-        {
-            var g = new GearDef { id = id, name = name, slot = slot, rarity = r, atk = atk, def = def, hp = hp, spd = spd, text = text, price = price, unlock = unlock };
-            Gear[id] = g;
-            GearList.Add(g);
-        }
 
         static Db()
         {
+            Items.Init();
             // ---------- Monster rooms ----------
             C("rat_nest", "Slime Nest", CardType.Monster, 1, "3 slimes attack together. Weak alone, nasty in a pack.",
                 new MonsterDef { name = "Slime", hp = 3, atk = 1, def = 0, spd = 4, count = 3, xp = 2, gold = 3, skin = Pal.H("7A6A60"), art = 0 });
@@ -224,7 +204,7 @@ namespace DungeonDraft
             C("shrine", "Shrine", CardType.Support, 0, "+2 ATK for this floor. Upgrades the gear of a neighbouring Armory.");
             C("library", "Library", CardType.Support, 0, "Draw 2 extra cards next floor. Neighbouring undead rooms drop a spell scroll (10 damage).", weight: 8);
             C("fountain", "Fountain", CardType.Support, 0, "Full heal. Used up afterwards: it leaves your deck.", unlock: 15, weight: 4);
-            C("blacksmith", "Blacksmith", CardType.Support, 0, "+1 ATK on your weapon for the rest of the run.", weight: 7);
+            C("blacksmith", "Blacksmith", CardType.Support, 0, "Upgrades your weapon by +1 for the rest of the run.", weight: 7);
             C("merchant", "Merchant Stall", CardType.Support, 0, "A trader: the hero spends gold on a potion (+8 HP for 6 gold).", unlock: 15, weight: 6);
 
             // ---------- Traps ----------
@@ -234,9 +214,9 @@ namespace DungeonDraft
             C("pit", "Pit", CardType.Trap, 1, "3 damage, and the next room is skipped (no fight, no loot).");
 
             // ---------- Curses (forced into the deck) ----------
-            C("haunted_corridor", "Haunted Corridor", CardType.Curse, 2, "Curse. -2 DEF for this floor. Must be placed.", weight: 0);
-            C("cursed_idol", "Cursed Idol", CardType.Curse, 2, "Curse. Pay 10 gold, or lose 5 HP if you can't. Must be placed.", weight: 0);
-            C("darkness", "Darkness", CardType.Curse, 2, "Curse. The hero picks forks at random this floor. Must be placed.", weight: 0);
+            C("haunted_corridor", "Haunted Corridor", CardType.Curse, 2, "Curse. -1 DEF for the whole floor wherever it is; walking through it doubles that.", weight: 0);
+            C("cursed_idol", "Cursed Idol", CardType.Curse, 2, "Curse. Takes 5 gold (or 3 HP) wherever it is; walking past it takes it again.", weight: 0);
+            C("darkness", "Darkness", CardType.Curse, 2, "Curse. The hero picks forks at random this floor; walking through it also costs 2 SPD.", weight: 0);
 
             // ---------- Bosses (placed at the exit automatically) ----------
             C("boss_warden", "Bone Warden", CardType.Boss, 0, "Boss. Undead. Raises a skeleton every 3 rounds.",
@@ -244,45 +224,28 @@ namespace DungeonDraft
             C("boss_lich", "Lich King", CardType.Boss, 0, "Boss. Undead. Drains 2 HP a round and ignores half your DEF.",
                 new MonsterDef { name = "Lich King", hp = 62, atk = 8, def = 2, spd = 3, undead = true, drain = 2, pierce = 0.5f, xp = 40, gold = 80, skin = Pal.H("6E5AA8"), art = 9 }, weight: 0);
 
-            // ---------- Gear ----------
-            G("rusty_sword", "Rusty Sword", Slot.Weapon, Rarity.Common, 2, 0, 0, 0, "A plain blade.", 12);
-            G("twin_daggers", "Twin Daggers", Slot.Weapon, Rarity.Common, 2, 0, 0, 2, "Quick strikes.", 18);
-            G("holy_mace", "Holy Mace", Slot.Weapon, Rarity.Rare, 3, 0, 0, 0, "Double damage to undead.", 30);
-            G("greataxe", "Greataxe", Slot.Weapon, Rarity.Rare, 6, 0, 0, -2, "Huge hits, slow swings.", 32);
-            G("leather_vest", "Leather Vest", Slot.Armor, Rarity.Common, 0, 1, 5, 0, "Light and quiet.", 14);
-            G("chainmail", "Chainmail", Slot.Armor, Rarity.Rare, 0, 3, 0, -1, "Heavy rings of steel.", 30);
-            G("silk_cloak", "Toadhide Cloak", Slot.Armor, Rarity.Rare, 0, 1, 3, 0, "Immune to poison.", 26);
-            G("lockpick", "Lockpick", Slot.Trinket, Rarity.Common, 0, 0, 0, 0, "Vault and Relic traps don't trigger.", 16);
-            G("lucky_coin", "Lucky Coin", Slot.Trinket, Rarity.Common, 0, 0, 0, 0, "+25% gold.", 16);
-            G("bloodstone", "Bloodstone", Slot.Trinket, Rarity.Rare, 0, 0, 0, 0, "Heal 2 after every won fight.", 28);
-            G("feather_boots", "Feather Boots", Slot.Trinket, Rarity.Rare, 0, 0, 0, 1, "Pits and Collapsing Bridges never hurt.", 26);
-            G("lantern", "Lantern", Slot.Trinket, Rarity.Rare, 0, 0, 0, 0, "Cancels Darkness. The hero sees through Mimics.", 24);
-            G("greedy_ring", "Greedy Ring", Slot.Trinket, Rarity.Epic, 0, 0, -10, 0, "+50% gold.", 36);
-            G("vampire_fang", "Vampire Fang", Slot.Trinket, Rarity.Legendary, 0, 0, 0, 0, "Heal 25% of the damage you deal.", 60, unlock: 25);
-            G("warden_crown", "Crown of the Warden", Slot.Armor, Rarity.Legendary, 0, 4, 0, 0, "A skeleton ally fights beside you (2 damage a round).", 60, unlock: 25);
-
             // ---------- Heroes ----------
             Heroes.Add(new HeroDef
             {
                 id = "rogue", name = "Greedy Rogue", pers = Personality.Greedy, hp = 20, atk = 3, def = 0, spd = 3,
                 text = "Goes for treasure and gold at every fork, even into danger.",
-                gear = new[] { "twin_daggers", "", "lockpick" },
+                gear = new[] { "", "", "lockpick_gloves", "", "", "", "rusty_dagger", "rusty_dagger" },
                 deck = new[] { "rat_nest", "goblin_den", "goblin_den", "skeleton_crypt", "coin_cache", "vault", "campfire", "campfire", "spike_hall", "shrine" },
                 cloak = Pal.H("2E3B4E"), skin = Pal.H("E0B48C"), art = 0,
             });
             Heroes.Add(new HeroDef
             {
-                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 2, def = 2, spd = 2, unlock = 300,
+                id = "cleric", name = "Cautious Cleric", pers = Personality.Cautious, hp = 26, atk = 3, def = 2, spd = 2, unlock = 300,
                 text = "Goes for healing and shrines, and stays away from monsters when it can.",
-                gear = new[] { "holy_mace", "leather_vest", "" },
+                gear = new[] { "", "leather_vest", "", "", "", "", "worn_psalter", "wooden_icon" },
                 deck = new[] { "skeleton_crypt", "skeleton_crypt", "goblin_den", "rat_nest", "campfire", "shrine", "shrine", "library", "coin_cache", "spike_hall" },
                 cloak = Pal.H("E8E2D0"), skin = Pal.H("C99A72"), art = 1,
             });
             Heroes.Add(new HeroDef
             {
-                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 30, atk = 5, def = 0, spd = 1, unlock = 500,
+                id = "barbarian", name = "Reckless Barbarian", pers = Personality.Reckless, hp = 28, atk = 4, def = 0, spd = 1, unlock = 500,
                 text = "Always takes the hardest fight on offer.",
-                gear = new[] { "greataxe", "", "" },
+                gear = new[] { "", "", "", "", "", "", "greataxe", "" },
                 deck = new[] { "goblin_den", "goblin_den", "orc_barracks", "rat_nest", "spider_lair", "campfire", "campfire", "coin_cache", "blacksmith", "pit" },
                 cloak = Pal.H("8A3A22"), skin = Pal.H("D9A27A"), art = 2,
             });
@@ -308,8 +271,8 @@ namespace DungeonDraft
             Unlocks.Add(new MetaUnlock { id = "card:mimic_hall", name = "Mimic Hall", text = "New monster room that always drops gear.", cost = 150 });
             Unlocks.Add(new MetaUnlock { id = "card:fountain", name = "Fountain", text = "New support room: one full heal.", cost = 150 });
             Unlocks.Add(new MetaUnlock { id = "card:merchant", name = "Merchant Stall", text = "New support room: the hero buys potions.", cost = 120 });
-            Unlocks.Add(new MetaUnlock { id = "gear:vampire_fang", name = "Vampire Fang", text = "Legendary trinket in the loot.", cost = 300 });
-            Unlocks.Add(new MetaUnlock { id = "gear:warden_crown", name = "Crown of the Warden", text = "Legendary armour in the loot.", cost = 300 });
+            Unlocks.Add(new MetaUnlock { id = "gear:vampire_fang", name = "Vampire Fang", text = "Legendary ring in the loot: 25% lifesteal.", cost = 300 });
+            Unlocks.Add(new MetaUnlock { id = "gear:warden_crown", name = "Crown of the Warden", text = "Legendary helm in the loot: a skeleton ally.", cost = 300 });
         }
 
         static void S(string id, string name, string text, int max, int baseCost, float growth = 1.35f)
@@ -371,15 +334,6 @@ namespace DungeonDraft
             return null;
         }
 
-        public static string StatLine(GearDef g)
-        {
-            var parts = new List<string>();
-            if (g.atk != 0) parts.Add((g.atk > 0 ? "+" : "") + g.atk + " ATK");
-            if (g.def != 0) parts.Add((g.def > 0 ? "+" : "") + g.def + " DEF");
-            if (g.hp != 0) parts.Add((g.hp > 0 ? "+" : "") + g.hp + " Max HP");
-            if (g.spd != 0) parts.Add((g.spd > 0 ? "+" : "") + g.spd + " SPD");
-            return string.Join("  ", parts);
-        }
     }
 
     public static class Pal

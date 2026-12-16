@@ -130,8 +130,231 @@ namespace DungeonDraft
             Circle(0.12f, 0.08f, 0.05f, GoldC);
         }
 
+        /// <summary>Icon for an item: "it:kind:hex" (the hex tints the main material).</summary>
+        public static Texture2D Item(Item it)
+        {
+            var b = it?.B;
+            return b == null ? Get("slot_ring") : Get("it:" + b.icon + ":" + b.color);
+        }
+
+        static Color Dk(Color c, float k = 0.62f) => new Color(c.r * k, c.g * k, c.b * k, c.a);
+        static Color Lt(Color c, float k = 0.45f) => Color.Lerp(c, White, k);
+
+        static void PaintItem(string kind, Color c)
+        {
+            Color d = Dk(c), l = Lt(c);
+            switch (kind)
+            {
+                // ---- head ----
+                case "cap":
+                    Poly(c, 0.18f, 0.35f, 0.82f, 0.35f, 0.78f, 0.62f, 0.6f, 0.78f, 0.4f, 0.78f, 0.22f, 0.62f);
+                    Poly(d, 0.12f, 0.35f, 0.88f, 0.35f, 0.86f, 0.26f, 0.14f, 0.26f);
+                    Line(0.5f, 0.78f, 0.5f, 0.38f, 0.02f, d);
+                    break;
+                case "hat":
+                    Poly(c, 0.05f, 0.3f, 0.95f, 0.3f, 0.86f, 0.22f, 0.14f, 0.22f);
+                    Poly(c, 0.28f, 0.3f, 0.72f, 0.3f, 0.66f, 0.66f, 0.34f, 0.66f);
+                    Poly(d, 0.28f, 0.34f, 0.72f, 0.34f, 0.71f, 0.42f, 0.29f, 0.42f);
+                    Poly(Pal.H("E8E0D0"), 0.66f, 0.42f, 0.92f, 0.9f, 0.74f, 0.5f);
+                    break;
+                case "hood":
+                    Poly(c, 0.5f, 0.92f, 0.82f, 0.62f, 0.86f, 0.14f, 0.14f, 0.14f, 0.18f, 0.62f);
+                    Poly(Pal.H("120E16"), 0.5f, 0.66f, 0.68f, 0.5f, 0.66f, 0.24f, 0.34f, 0.24f, 0.32f, 0.5f);
+                    Circle(0.43f, 0.44f, 0.03f, Pal.H("FFD86A")); Circle(0.57f, 0.44f, 0.03f, Pal.H("FFD86A"));
+                    break;
+                case "circlet":
+                    Ring(0.5f, 0.45f, 0.3f, 0.05f, c);
+                    Poly(c, 0.4f, 0.72f, 0.6f, 0.72f, 0.5f, 0.9f);
+                    Circle(0.5f, 0.74f, 0.06f, Pal.H("7FD8FF"));
+                    break;
+                case "helm":
+                    Poly(c, 0.2f, 0.18f, 0.8f, 0.18f, 0.82f, 0.62f, 0.66f, 0.84f, 0.34f, 0.84f, 0.18f, 0.62f);
+                    Poly(Pal.H("120E16"), 0.3f, 0.42f, 0.7f, 0.42f, 0.7f, 0.5f, 0.3f, 0.5f);
+                    Line(0.5f, 0.4f, 0.5f, 0.2f, 0.06f, Pal.H("120E16"));
+                    Line(0.5f, 0.84f, 0.5f, 0.6f, 0.04f, l);
+                    break;
+                case "horned":
+                    Poly(c, 0.24f, 0.18f, 0.76f, 0.18f, 0.78f, 0.6f, 0.62f, 0.76f, 0.38f, 0.76f, 0.22f, 0.6f);
+                    Poly(Pal.H("E8E0D0"), 0.24f, 0.6f, 0.06f, 0.92f, 0.16f, 0.6f);
+                    Poly(Pal.H("E8E0D0"), 0.76f, 0.6f, 0.94f, 0.92f, 0.84f, 0.6f);
+                    Poly(Pal.H("120E16"), 0.32f, 0.4f, 0.68f, 0.4f, 0.68f, 0.48f, 0.32f, 0.48f);
+                    break;
+                case "mask":
+                    Poly(c, 0.25f, 0.85f, 0.75f, 0.85f, 0.8f, 0.45f, 0.62f, 0.12f, 0.38f, 0.12f, 0.2f, 0.45f);
+                    Circle(0.38f, 0.58f, 0.09f, Pal.H("120E16")); Circle(0.62f, 0.58f, 0.09f, Pal.H("120E16"));
+                    for (int i = 0; i < 4; i++) Line(0.38f + i * 0.08f, 0.32f, 0.38f + i * 0.08f, 0.2f, 0.025f, d);
+                    break;
+                case "crown":
+                    Poly(c, 0.15f, 0.25f, 0.85f, 0.25f, 0.85f, 0.72f, 0.7f, 0.5f, 0.5f, 0.8f, 0.3f, 0.5f, 0.15f, 0.72f);
+                    Circle(0.5f, 0.38f, 0.07f, Pal.H("7FE0FF")); Circle(0.28f, 0.36f, 0.04f, Red); Circle(0.72f, 0.36f, 0.04f, Red);
+                    break;
+                // ---- chest ----
+                case "vest":
+                    Poly(c, 0.25f, 0.15f, 0.75f, 0.15f, 0.78f, 0.7f, 0.62f, 0.85f, 0.5f, 0.7f, 0.38f, 0.85f, 0.22f, 0.7f);
+                    Line(0.5f, 0.2f, 0.5f, 0.68f, 0.02f, d);
+                    for (int i = 0; i < 4; i++) Circle(0.46f, 0.28f + i * 0.11f, 0.018f, GoldC);
+                    break;
+                case "tunic":
+                    Poly(c, 0.1f, 0.62f, 0.3f, 0.85f, 0.7f, 0.85f, 0.9f, 0.62f, 0.76f, 0.52f, 0.74f, 0.12f, 0.26f, 0.12f, 0.24f, 0.52f);
+                    Poly(d, 0.26f, 0.32f, 0.74f, 0.32f, 0.74f, 0.25f, 0.26f, 0.25f);
+                    Poly(Pal.H("120E16"), 0.42f, 0.85f, 0.58f, 0.85f, 0.5f, 0.72f);
+                    break;
+                case "robe":
+                    Poly(c, 0.12f, 0.6f, 0.32f, 0.86f, 0.68f, 0.86f, 0.88f, 0.6f, 0.74f, 0.52f, 0.84f, 0.08f, 0.16f, 0.08f, 0.26f, 0.52f);
+                    Line(0.5f, 0.84f, 0.5f, 0.1f, 0.05f, GoldC);
+                    Poly(d, 0.3f, 0.46f, 0.7f, 0.46f, 0.7f, 0.4f, 0.3f, 0.4f);
+                    break;
+                case "cloak":
+                    Poly(c, 0.5f, 0.88f, 0.85f, 0.12f, 0.15f, 0.12f);
+                    for (int i = 0; i < 5; i++) Line(0.5f, 0.86f, 0.2f + i * 0.15f, 0.14f, 0.012f, d);
+                    Circle(0.5f, 0.84f, 0.05f, GoldC);
+                    break;
+                case "mail":
+                    Poly(d, 0.22f, 0.15f, 0.78f, 0.15f, 0.82f, 0.7f, 0.64f, 0.86f, 0.36f, 0.86f, 0.18f, 0.7f);
+                    for (int y = 0; y < 6; y++) for (int x = 0; x < 6; x++) Ring(0.3f + x * 0.08f + (y % 2) * 0.04f, 0.22f + y * 0.1f, 0.03f, 0.015f, l);
+                    break;
+                case "plate":
+                    Poly(c, 0.2f, 0.14f, 0.8f, 0.14f, 0.84f, 0.7f, 0.66f, 0.86f, 0.34f, 0.86f, 0.16f, 0.7f);
+                    Poly(l, 0.3f, 0.6f, 0.48f, 0.78f, 0.48f, 0.3f, 0.3f, 0.36f);
+                    Poly(d, 0.52f, 0.78f, 0.7f, 0.6f, 0.7f, 0.36f, 0.52f, 0.3f);
+                    Line(0.2f, 0.22f, 0.8f, 0.22f, 0.04f, d);
+                    break;
+                // ---- hands ----
+                case "gloves":
+                case "wraps":
+                case "gauntlets":
+                {
+                    bool g = kind == "gauntlets";
+                    Poly(c, 0.3f, 0.12f, 0.7f, 0.12f, 0.72f, 0.4f, 0.8f, 0.6f, 0.72f, 0.64f, 0.66f, 0.54f, 0.66f, 0.86f, 0.36f, 0.86f, 0.3f, 0.5f);
+                    for (int i = 0; i < 3; i++) Line(0.42f + i * 0.08f, 0.86f, 0.42f + i * 0.08f, 0.62f, 0.012f, d);
+                    Poly(g ? l : d, 0.28f, 0.12f, 0.72f, 0.12f, 0.72f, 0.24f, 0.28f, 0.24f);
+                    if (kind == "wraps") for (int i = 0; i < 4; i++) Line(0.3f, 0.3f + i * 0.12f, 0.7f, 0.36f + i * 0.12f, 0.02f, Pal.H("E8E0D0"));
+                    if (g) { Circle(0.4f, 0.7f, 0.03f, l); Circle(0.52f, 0.7f, 0.03f, l); }
+                    break;
+                }
+                case "boots":
+                case "greaves":
+                    Poly(c, 0.3f, 0.88f, 0.58f, 0.88f, 0.58f, 0.36f, 0.88f, 0.24f, 0.88f, 0.1f, 0.3f, 0.1f);
+                    Poly(d, 0.28f, 0.1f, 0.9f, 0.1f, 0.9f, 0.05f, 0.28f, 0.05f);
+                    Poly(kind == "greaves" ? l : d, 0.28f, 0.88f, 0.6f, 0.88f, 0.6f, 0.78f, 0.28f, 0.78f);
+                    if (kind == "greaves") Poly(l, 0.34f, 0.7f, 0.54f, 0.7f, 0.54f, 0.4f, 0.34f, 0.42f);
+                    break;
+                // ---- rings ----
+                case "ring":
+                    Ring(0.5f, 0.4f, 0.24f, 0.08f, Pal.H("D8B048"));
+                    Poly(c, 0.5f, 0.86f, 0.65f, 0.7f, 0.5f, 0.56f, 0.35f, 0.7f);
+                    Poly(l, 0.5f, 0.82f, 0.58f, 0.7f, 0.5f, 0.64f);
+                    break;
+                case "coin_ring":
+                    Ring(0.5f, 0.38f, 0.24f, 0.08f, GoldC);
+                    Circle(0.5f, 0.72f, 0.16f, c); Ring(0.5f, 0.72f, 0.11f, 0.025f, d);
+                    break;
+                case "fang":
+                    Poly(c, 0.3f, 0.85f, 0.7f, 0.85f, 0.5f, 0.12f);
+                    Poly(Red, 0.45f, 0.3f, 0.55f, 0.3f, 0.5f, 0.12f);
+                    Circle(0.5f, 0.1f, 0.035f, Red);
+                    break;
+                // ---- weapons ----
+                case "dagger":
+                    Poly(c, 0.46f, 0.36f, 0.54f, 0.36f, 0.53f, 0.86f, 0.5f, 0.94f, 0.47f, 0.86f);
+                    Line(0.5f, 0.4f, 0.5f, 0.86f, 0.012f, d);
+                    Line(0.3f, 0.34f, 0.7f, 0.34f, 0.06f, GoldC);
+                    Line(0.5f, 0.32f, 0.5f, 0.12f, 0.08f, Leather);
+                    Circle(0.5f, 0.1f, 0.05f, GoldC);
+                    break;
+                case "kris":
+                    Poly(c, 0.45f, 0.36f, 0.56f, 0.36f, 0.6f, 0.5f, 0.52f, 0.62f, 0.6f, 0.74f, 0.5f, 0.94f, 0.46f, 0.76f, 0.4f, 0.64f, 0.48f, 0.52f);
+                    Line(0.3f, 0.34f, 0.7f, 0.34f, 0.06f, GoldC);
+                    Line(0.5f, 0.32f, 0.5f, 0.12f, 0.08f, Leather);
+                    Circle(0.5f, 0.1f, 0.05f, Red);
+                    break;
+                case "axe2":
+                    Line(0.2f, 0.08f, 0.7f, 0.86f, 0.07f, WoodC);
+                    Poly(c, 0.55f, 0.62f, 0.86f, 0.5f, 0.9f, 0.78f, 0.7f, 0.9f);
+                    Poly(c, 0.55f, 0.62f, 0.38f, 0.82f, 0.48f, 0.94f, 0.66f, 0.82f);
+                    Line(0.62f, 0.62f, 0.86f, 0.54f, 0.02f, l);
+                    break;
+                case "sword2":
+                    Poly(c, 0.47f, 0.3f, 0.53f, 0.3f, 0.53f, 0.88f, 0.5f, 0.96f, 0.47f, 0.88f);
+                    Line(0.5f, 0.32f, 0.5f, 0.88f, 0.012f, l);
+                    Line(0.26f, 0.29f, 0.74f, 0.29f, 0.06f, GoldC);
+                    Line(0.5f, 0.27f, 0.5f, 0.06f, 0.07f, Leather);
+                    break;
+                case "club":
+                    Line(0.24f, 0.1f, 0.62f, 0.64f, 0.08f, WoodC);
+                    Circle(0.68f, 0.72f, 0.18f, c);
+                    for (int i = 0; i < 7; i++) { float a = i * 0.9f; Poly(Steel, 0.68f + Mathf.Cos(a) * 0.15f, 0.72f + Mathf.Sin(a) * 0.15f, 0.68f + Mathf.Cos(a + 0.2f) * 0.26f, 0.72f + Mathf.Sin(a + 0.2f) * 0.26f, 0.68f + Mathf.Cos(a + 0.4f) * 0.15f, 0.72f + Mathf.Sin(a + 0.4f) * 0.15f); }
+                    break;
+                case "maul":
+                    Line(0.24f, 0.08f, 0.6f, 0.68f, 0.07f, WoodC);
+                    Poly(c, 0.4f, 0.62f, 0.74f, 0.42f, 0.88f, 0.66f, 0.54f, 0.86f);
+                    Poly(l, 0.4f, 0.62f, 0.54f, 0.86f, 0.5f, 0.88f, 0.36f, 0.64f);
+                    break;
+                // ---- cleric ----
+                case "book":
+                    Poly(c, 0.18f, 0.14f, 0.78f, 0.14f, 0.78f, 0.86f, 0.18f, 0.86f);
+                    Poly(Pal.H("F0E8D8"), 0.78f, 0.17f, 0.84f, 0.2f, 0.84f, 0.88f, 0.78f, 0.86f);
+                    Poly(d, 0.18f, 0.14f, 0.26f, 0.14f, 0.26f, 0.86f, 0.18f, 0.86f);
+                    Line(0.52f, 0.3f, 0.52f, 0.72f, 0.06f, GoldC); Line(0.38f, 0.58f, 0.66f, 0.58f, 0.06f, GoldC);
+                    break;
+                case "icon":
+                    Poly(c, 0.2f, 0.1f, 0.8f, 0.1f, 0.8f, 0.9f, 0.2f, 0.9f);
+                    Poly(Pal.H("E8C060"), 0.28f, 0.18f, 0.72f, 0.18f, 0.72f, 0.82f, 0.28f, 0.82f);
+                    Circle(0.5f, 0.62f, 0.12f, Pal.H("F8E8B0")); Circle(0.5f, 0.62f, 0.08f, Pal.H("C89A50"));
+                    Poly(Pal.H("8A3A3A"), 0.36f, 0.48f, 0.64f, 0.48f, 0.68f, 0.22f, 0.32f, 0.22f);
+                    break;
+                case "symbol":
+                    Circle(0.5f, 0.5f, 0.2f, c);
+                    for (int i = 0; i < 12; i++) { float a = i * 0.5236f; Line(0.5f + Mathf.Cos(a) * 0.22f, 0.5f + Mathf.Sin(a) * 0.22f, 0.5f + Mathf.Cos(a) * 0.38f, 0.5f + Mathf.Sin(a) * 0.38f, 0.04f, c); }
+                    Circle(0.5f, 0.5f, 0.1f, l);
+                    break;
+                case "censer":
+                    Line(0.5f, 0.96f, 0.5f, 0.66f, 0.02f, Steel);
+                    Poly(c, 0.28f, 0.6f, 0.72f, 0.6f, 0.64f, 0.3f, 0.36f, 0.3f);
+                    Poly(d, 0.36f, 0.66f, 0.64f, 0.66f, 0.5f, 0.78f);
+                    Circle(0.4f, 0.22f, 0.08f, new Color(0.8f, 0.8f, 0.85f, 0.5f)); Circle(0.56f, 0.14f, 0.07f, new Color(0.8f, 0.8f, 0.85f, 0.4f));
+                    break;
+                case "beads":
+                    for (int i = 0; i < 14; i++) { float a = i * 0.45f; Circle(0.5f + Mathf.Cos(a) * 0.3f, 0.58f + Mathf.Sin(a) * 0.26f, 0.05f, c); }
+                    Line(0.5f, 0.32f, 0.5f, 0.1f, 0.03f, GoldC); Line(0.42f, 0.2f, 0.58f, 0.2f, 0.03f, GoldC);
+                    break;
+                case "reliquary":
+                    Poly(c, 0.2f, 0.12f, 0.8f, 0.12f, 0.8f, 0.6f, 0.2f, 0.6f);
+                    Poly(c, 0.2f, 0.6f, 0.8f, 0.6f, 0.5f, 0.86f);
+                    Poly(Pal.H("7FD8FF"), 0.4f, 0.24f, 0.6f, 0.24f, 0.6f, 0.48f, 0.4f, 0.48f);
+                    Line(0.5f, 0.86f, 0.5f, 0.96f, 0.04f, c);
+                    break;
+                case "chalice":
+                    Poly(c, 0.24f, 0.86f, 0.76f, 0.86f, 0.66f, 0.56f, 0.34f, 0.56f);
+                    Line(0.5f, 0.56f, 0.5f, 0.2f, 0.07f, c);
+                    Poly(c, 0.3f, 0.1f, 0.7f, 0.1f, 0.6f, 0.2f, 0.4f, 0.2f);
+                    Poly(Red, 0.28f, 0.84f, 0.72f, 0.84f, 0.7f, 0.78f, 0.3f, 0.78f);
+                    break;
+                case "bone":
+                    Line(0.26f, 0.26f, 0.74f, 0.74f, 0.1f, c);
+                    Circle(0.22f, 0.3f, 0.07f, c); Circle(0.3f, 0.22f, 0.07f, c); Circle(0.7f, 0.78f, 0.07f, c); Circle(0.78f, 0.7f, 0.07f, c);
+                    break;
+                case "feather":
+                    Poly(c, 0.2f, 0.1f, 0.5f, 0.5f, 0.84f, 0.92f, 0.62f, 0.4f);
+                    Poly(l, 0.2f, 0.1f, 0.36f, 0.56f, 0.84f, 0.92f, 0.5f, 0.5f);
+                    Line(0.18f, 0.06f, 0.84f, 0.92f, 0.015f, d);
+                    break;
+                case "orb":
+                    Circle(0.5f, 0.58f, 0.3f, c); Circle(0.42f, 0.66f, 0.1f, l);
+                    Poly(GoldC, 0.3f, 0.26f, 0.7f, 0.26f, 0.62f, 0.1f, 0.38f, 0.1f);
+                    break;
+                default: Circle(0.5f, 0.5f, 0.3f, c); break;
+            }
+        }
+
         static void Paint(string name)
         {
+            if (name.StartsWith("it:"))
+            {
+                var parts = name.Split(':');
+                PaintItem(parts[1], parts.Length > 2 ? Pal.H(parts[2]) : Steel);
+                return;
+            }
             switch (name)
             {
                 case "rusty_sword": Sword(0, Pal.H("C08A60")); break;
@@ -236,6 +459,20 @@ namespace DungeonDraft
                 case "slot_weapon": Line(0.28f, 0.22f, 0.78f, 0.78f, 0.08f, new Color(1, 1, 1, 0.25f)); Line(0.2f, 0.36f, 0.38f, 0.16f, 0.06f, new Color(1, 1, 1, 0.25f)); break;
                 case "slot_armor": Poly(new Color(1, 1, 1, 0.25f), 0.25f, 0.15f, 0.75f, 0.15f, 0.78f, 0.7f, 0.62f, 0.85f, 0.5f, 0.7f, 0.38f, 0.85f, 0.22f, 0.7f); break;
                 case "slot_trinket": Ring(0.5f, 0.45f, 0.22f, 0.08f, new Color(1, 1, 1, 0.25f)); break;
+                case "slot_Head": PaintItem("helm", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_Chest": PaintItem("vest", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_Gloves": PaintItem("gloves", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_Boots": PaintItem("boots", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_Ring1": case "slot_Ring2": Ring(0.5f, 0.42f, 0.22f, 0.07f, new Color(1, 1, 1, 0.22f)); break;
+                case "slot_dagger": PaintItem("dagger", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_two": PaintItem("axe2", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_book": PaintItem("book", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_relic": PaintItem("symbol", new Color(1, 1, 1, 0.22f)); break;
+                case "slot_none": Line(0.25f, 0.25f, 0.75f, 0.75f, 0.05f, new Color(1, 1, 1, 0.12f)); break;
+                case "shard":
+                    Poly(Pal.H("7FE0FF"), 0.5f, 0.92f, 0.72f, 0.56f, 0.56f, 0.08f, 0.34f, 0.4f);
+                    Poly(White, 0.5f, 0.84f, 0.6f, 0.58f, 0.5f, 0.3f);
+                    break;
                 default: Circle(0.5f, 0.5f, 0.3f, Steel); break;
             }
         }

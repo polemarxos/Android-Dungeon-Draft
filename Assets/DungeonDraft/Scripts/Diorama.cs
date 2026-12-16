@@ -897,12 +897,12 @@ namespace DungeonDraft
             return a;
         }
 
-        public void SpawnHero(HeroDef h, CosmeticDef look = null)
+        public void SpawnHero(HeroDef h, CosmeticDef look = null, RunState run = null)
         {
             if (hero != null) Destroy(hero.gameObject);
             if (Kit.Ready)
             {
-                var rig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null), null);
+                var rig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null, run), null);
                 if (rig != null)
                 {
                     hero = Actor.MakeRig(rig, Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.15f), 0f, boardRoot);

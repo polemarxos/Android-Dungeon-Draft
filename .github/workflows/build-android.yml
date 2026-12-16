@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, rpg-gear]
     paths-ignore: ['hub/**', '**.md']
   workflow_dispatch:
 
@@ -71,6 +71,21 @@ jobs:
           name: DungeonDraft-apk-${{ github.run_number }}
           path: build/Android
           if-no-files-found: error
+
+      # Test branch: a pre-release to install by hand. Agora and hub/feed.json are not touched.
+      - name: Publish test pre-release (not in Agora)
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.ver.outputs.name }}
+          CODE: ${{ github.run_number }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -e
+          APK=$(find build/Android -name '*.apk' | head -1)
+          cp "$APK" DungeonDraft-test.apk
+          TAG="test-$BRANCH-build$CODE"
+          gh release create "$TAG" DungeonDraft-test.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "TEST $BRANCH (build $CODE)" --notes "Test build of the $BRANCH branch. Not in Agora."
 
       # Publishes the APK as a GitHub Release and updates hub/feed.json.
       # The Games Hub reads that feed, so every new build appears there automatically.

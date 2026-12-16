@@ -89,6 +89,7 @@ namespace DungeonDraft
     {
         public readonly string[,] cells = new string[GameInfo.GridW, GameInfo.GridH];
         public readonly List<Vector2Int> order = new List<Vector2Int>(); // placement order (for undo)
+        public List<Vector2Int> Cells() => new List<Vector2Int>(order);
         public string boss;
 
         static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
@@ -282,7 +283,7 @@ namespace DungeonDraft
         public static float Desire(CardDef c, Personality pers, RunState run)
         {
             if (c == null) return 0f;
-            bool seesMimic = run.HasGear("lantern");
+            bool seesMimic = run.HasFx("lantern");
             CardType t = c.type;
             if (c.mon != null && c.mon.mimic && !seesMimic) t = CardType.Treasure;
             switch (pers)
@@ -333,7 +334,7 @@ namespace DungeonDraft
             var visited = new HashSet<Vector2Int> { GameInfo.Entrance };
             var cur = GameInfo.Entrance;
             var pers = run.H.pers;
-            bool dark = !run.HasGear("lantern");
+            bool dark = !run.HasFx("lantern");
             bool darkness = false;
             foreach (var p in order) if (At(p) == "darkness") darkness = true;
             darkness &= dark;

@@ -90,7 +90,6 @@ namespace DungeonDraft
         public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
 
         public bool CardAvailable(CardDef c) => c.unlock == 0 || Has("card:" + c.id);
-        public bool GearAvailable(GearDef g) => g.unlock == 0 || Has("gear:" + g.id);
         public bool HeroAvailable(HeroDef h) => h.unlock == 0 || Has("hero:" + h.id);
     }
 
@@ -101,7 +100,9 @@ namespace DungeonDraft
         public int baseMaxHp, hp, baseAtk, baseDef, baseSpd;
         public int gold, xp, level = 1;
         public int floor = 1;
-        public int weaponBonus;
+        public int ver = 2;                     // save format; older runs (3-slot gear) can't be loaded
+        public int shards;                      // from salvaging gear; reroll an item's extras
+        public bool phoenixUsed;
         public int poison;
         public int extraDraw;
         public int souls;
@@ -112,11 +113,11 @@ namespace DungeonDraft
         public List<string> deck = new List<string>();
         public List<string> hand = new List<string>();
         public List<string> placed = new List<string>();   // rooms already on this floor's grid: "x,y,id" (kept if the app closes mid-build)
-        public string[] gear = { "", "", "" };
-        public List<string> pack = new List<string>();
+        public List<Item> eq = new List<Item>();     // 8 slots, EqSlot order; empty Item = nothing worn
+        public List<Item> bag = new List<Item>();
         public List<string> perks = new List<string>();
         public List<string> offer = new List<string>();   // card reward choices
-        public List<string> shop = new List<string>();    // camp gear for sale
+        public List<Item> shopItems = new List<Item>();   // camp gear for sale (empty = sold)
         public List<string> shopCards = new List<string>();
         public bool removedCard, boughtCard;
         public List<string> perkOffer = new List<string>();
@@ -130,23 +131,77 @@ namespace DungeonDraft
 
         public HeroDef H => Db.Hero(hero);
 
-        public GearDef Eq(Slot s)
+        // ---------------------------------------------------------------- equipment
+        public Item Worn(EqSlot s)
         {
-            string id = gear[(int)s];
-            return !string.IsNullOrEmpty(id) && Db.Gear.TryGetValue(id, out var g) ? g : null;
+            Fix();
+            var it = eq[(int)s];
+            return it.Empty ? null : it;
         }
 
-        public bool HasGear(string id) { foreach (var g in gear) if (g == id) return true; return false; }
+        /// <summary>Makes sure the 8 slots exist (fresh runs, loaded runs).</summary>
+        public void Fix()
+        {
+            if (eq == null) eq = new List<Item>();
+            while (eq.Count < 8) eq.Add(new Item());
+            if (bag == null) bag = new List<Item>();
+            if (shopItems == null) shopItems = new List<Item>();
+        }
+
+        public bool HasFx(string fx)
+        {
+            Fix();
+            foreach (var it in eq) if (!it.Empty && it.B.fx == fx) return true;
+            if (fx == "ally" && SetCount("warden") >= 4) return true;
+            return false;
+        }
+
+        public bool Owns(string baseId)
+        {
+            Fix();
+            foreach (var it in eq) if (it.b == baseId) return true;
+            foreach (var it in bag) if (it.b == baseId) return true;
+            return false;
+        }
+
+        public int SetCount(string set)
+        {
+            Fix();
+            int n = 0;
+            foreach (var it in eq) if (!it.Empty && it.B.set == set) n++;
+            return n;
+        }
+
+        /// <summary>Everything worn added up, plus set bonuses (recomputed on demand; 8 items is cheap).</summary>
+        public Stats Gear
+        {
+            get
+            {
+                Fix();
+                var t = new Stats();
+                foreach (var it in eq) if (!it.Empty) t.Add(Items.StatsOf(it));
+                if (SetCount("warden") >= 2) t.def += 3;
+                if (SetCount("lich") >= 2) t.life += 10;
+                return t;
+            }
+        }
+
         public int PerkCount(string id) { int n = 0; foreach (var p in perks) if (p == id) n++; return n; }
         public bool HasPerk(string id) => perks.Contains(id);
 
-        int GearSum(Func<GearDef, int> f) { int s = 0; for (int i = 0; i < 3; i++) { var g = Eq((Slot)i); if (g != null) s += f(g); } return s; }
-
-        public int MaxHp => Mathf.Max(1, baseMaxHp + GearSum(g => g.hp));
-        public int Atk => Mathf.Max(1, baseAtk + GearSum(g => g.atk) + weaponBonus);
-        public int Def => Mathf.Max(0, baseDef + GearSum(g => g.def));
-        public int Spd => Mathf.Max(0, baseSpd + GearSum(g => g.spd));
-        public float GoldMul => 1f + (HasGear("lucky_coin") ? 0.25f : 0f) + (HasGear("greedy_ring") ? 0.5f : 0f) + 0.2f * PerkCount("greedy");
+        public int MaxHp => Mathf.Max(1, baseMaxHp + Gear.hp);
+        public int Atk => Mathf.Max(1, baseAtk + Gear.atk);
+        public int Def => Mathf.Max(0, baseDef + Gear.def);
+        public int Spd => Mathf.Max(0, baseSpd + Gear.spd);
+        public int Crit => Mathf.Clamp(Gear.crit, 0, 60);
+        public int Dodge => Mathf.Clamp(Gear.dodge, 0, 40);
+        public int Lifesteal => Mathf.Clamp(Gear.life, 0, 60);
+        public int Thorns => Mathf.Max(0, Gear.thorns);
+        public int VsUndead => Mathf.Max(0, Gear.undead);
+        public int PoisonRes => HasFx("antivenom") ? 100 : Mathf.Clamp(Gear.pres, 0, 100);
+        public int TrapRes => Mathf.Clamp(Gear.tres, 0, 80);
+        public int HealBonus => Mathf.Max(0, Gear.heal);
+        public float GoldMul => 1f + Gear.gold / 100f + 0.2f * PerkCount("greedy");
         public int XpNeed => 10 + 6 * (level - 1);
         public bool BossFloor => floor == 5 || floor == 10;
         public string BossId => floor == 10 ? "boss_lich" : floor == 5 ? "boss_warden" : null;
@@ -177,7 +232,10 @@ namespace DungeonDraft
                 handBonus = meta.Level("hand"),
                 soulMul = (1f + 0.1f * asc) * (1f + 0.05f * meta.Level("harvest")),
             };
-            for (int i = 0; i < 3; i++) r.gear[i] = h.gear[i] ?? "";
+            r.Fix();
+            var rng0 = new System.Random(r.seed);
+            for (int i = 0; i < 8 && i < h.gear.Length; i++)
+                if (!string.IsNullOrEmpty(h.gear[i])) r.eq[i] = Items.Make(Items.Base(h.gear[i]), Rarity.Common, 1, rng0);
             r.deck.AddRange(h.deck);
             if (asc >= 2) r.deck.Add("haunted_corridor");
             if (asc >= 8) r.deck.Add("cursed_idol");
@@ -192,7 +250,7 @@ namespace DungeonDraft
             try
             {
                 var r = JsonUtility.FromJson<RunState>(PlayerPrefs.GetString(Key, ""));
-                if (r != null && r.gear != null && r.gear.Length == 3 && r.deck != null && r.deck.Count > 0) return r;
+                if (r != null && r.ver == 2 && r.deck != null && r.deck.Count > 0) { r.Fix(); return r; }
             }
             catch (Exception e) { Debug.LogWarning("[DungeonDraft] run load failed: " + e.Message); }
             return null;
@@ -231,39 +289,81 @@ namespace DungeonDraft
             ClampHp();
         }
 
-        /// <summary>Puts found gear into the backpack. Returns false (and sells it) when the pack is full.</summary>
-        public bool Stash(string gearId)
+        /// <summary>Puts found gear into the backpack. When the pack is full it's salvaged into shards instead.</summary>
+        public bool Stash(Item it)
         {
-            if (pack.Count < PackSize) { pack.Add(gearId); return true; }
-            gold += Db.Gear[gearId].price / 2;
+            Fix();
+            if (bag.Count < PackSize) { bag.Add(it); return true; }
+            shards += Items.Shards(it);
             return false;
         }
 
-        public void Equip(int packIndex)
+        /// <summary>Where a backpack item would go: the empty matching slot, else the first matching one.</summary>
+        public EqSlot BestSlot(Item it)
         {
-            if (packIndex < 0 || packIndex >= pack.Count) return;
-            var g = Db.Gear[pack[packIndex]];
-            string old = gear[(int)g.slot];
-            gear[(int)g.slot] = g.id;
-            pack.RemoveAt(packIndex);
-            if (!string.IsNullOrEmpty(old)) pack.Insert(Mathf.Min(packIndex, pack.Count), old);
+            var slots = Items.SlotsFor(it.B);
+            foreach (var s in slots) if (Worn(s) == null) return s;
+            return slots[0];
+        }
+
+        public bool CanWear(Item it) => it != null && !it.Empty && Items.CanUse(it.B, hero);
+
+        public void Equip(int bagIndex, EqSlot slot)
+        {
+            Fix();
+            if (bagIndex < 0 || bagIndex >= bag.Count) return;
+            var it = bag[bagIndex];
+            if (!CanWear(it) || Array.IndexOf(Items.SlotsFor(it.B), slot) < 0) return;
+            var old = eq[(int)slot];
+            eq[(int)slot] = it;
+            bag.RemoveAt(bagIndex);
+            if (!old.Empty) bag.Insert(Mathf.Min(bagIndex, bag.Count), old);
             ClampHp();
         }
 
-        public void Unequip(Slot s)
+        public void Unequip(EqSlot s)
         {
-            string old = gear[(int)s];
-            if (string.IsNullOrEmpty(old) || pack.Count >= PackSize) return;
-            gear[(int)s] = "";
-            pack.Add(old);
+            Fix();
+            var old = eq[(int)s];
+            if (old.Empty || bag.Count >= PackSize) return;
+            eq[(int)s] = new Item();
+            bag.Add(old);
             ClampHp();
         }
 
-        public void SellPack(int i)
+        public void Salvage(int i)
         {
-            if (i < 0 || i >= pack.Count) return;
-            gold += Db.Gear[pack[i]].price / 2;
-            pack.RemoveAt(i);
+            Fix();
+            if (i < 0 || i >= bag.Count) return;
+            shards += Items.Shards(bag[i]);
+            bag.RemoveAt(i);
+        }
+
+        /// <summary>Blacksmith at camp: +1 level for gold.</summary>
+        public bool Upgrade(Item it)
+        {
+            if (it == null || it.Empty || it.up >= Items.MaxUpgrade) return false;
+            int cost = Price(Items.UpgradeCost(it));
+            if (gold < cost) return false;
+            gold -= cost;
+            it.up++;
+            ClampHp();
+            return true;
+        }
+
+        /// <summary>Spend shards to reroll one of an item's random extras.</summary>
+        public bool Reroll(Item it, int axIndex)
+        {
+            if (it == null || it.Empty || axIndex < 0 || axIndex >= it.ax.Count) return false;
+            int cost = Items.RerollCost(it);
+            if (shards < cost) return false;
+            shards -= cost;
+            string old = it.ax[axIndex];
+            string key = old.Substring(0, old.IndexOf(':'));
+            it.ax.RemoveAt(axIndex);
+            it.ax.Insert(axIndex, Items.RollAffix(it, new System.Random(seed + floor * 977 + shards * 31 + it.lv), key));
+            ClampHp();
+            return true;
         }
 
         public System.Random Rng(int salt) => new System.Random(seed * 31 + floor * 7919 + salt);
@@ -325,15 +425,12 @@ namespace DungeonDraft
         public void MakeShop(Meta meta)
         {
             var rng = Rng(4);
-            shop.Clear();
             shopCards.Clear();
             removedCard = false;
             boughtCard = false;
+            shopItems.Clear();
             for (int i = 0; i < 2 + (traderSlots >= 1 ? 1 : 0); i++)
-            {
-                var g = RollGear(meta, rng, floor >= 6 ? 1 : 0, 2);
-                if (g != null && !shop.Contains(g.id)) shop.Add(g.id);
-            }
+                shopItems.Add(Items.Roll(this, meta, rng, floor >= 6 ? 1 : 0, 3));
             var pool = new List<CardDef>();
             foreach (var c in Db.CardList) if (c.weight > 0 && meta.CardAvailable(c)) pool.Add(c);
             for (int k = 0; k < 2 + (traderSlots >= 2 ? 1 : 0) && pool.Count > 0; k++)
@@ -345,7 +442,7 @@ namespace DungeonDraft
         }
 
         public int CardPrice(CardDef c) => Price(c.type == CardType.Monster ? 12 : 18);
-        public int GearPrice(GearDef g) => Price(g.price);
+        public int GearPrice(Item it) => Price(Items.Price(it));
         public int RemovePrice => Price(15);
         public int HealPrice => Mathf.Max(2, restBase) * (Asc(3) ? 2 : 1);
 
@@ -360,22 +457,6 @@ namespace DungeonDraft
             perkOffer.Clear();
             perkOffer.AddRange(keepPerks);
             return true;
-        }
-
-        /// <summary>Random gear between minR and maxR (inclusive), weighted towards the low end.</summary>
-        public static GearDef RollGear(Meta meta, System.Random rng, int minR, int maxR)
-        {
-            int r = minR;
-            while (r < maxR && rng.NextDouble() < 0.33) r++;
-            for (int tries = 0; tries < 4; tries++)
-            {
-                var list = new List<GearDef>();
-                foreach (var g in Db.GearList) if ((int)g.rarity == r && meta.GearAvailable(g)) list.Add(g);
-                if (list.Count > 0) return list[rng.Next(list.Count)];
-                r = Mathf.Max(minR, r - 1);
-                if (tries == 2) r = 0;
-            }
-            return Db.GearList[0];
         }
 
         static CardDef PickWeighted(List<CardDef> pool, System.Random rng)

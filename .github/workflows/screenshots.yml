@@ -4,7 +4,7 @@ name: Screenshot tour
 # (title, build, walk, fights, reward, camp, boss, end), saving screenshots and any errors.
 on:
   push:
-    branches: [main]
+    branches: [main, rpg-gear]
     paths: ['Assets/**']
   workflow_dispatch:
 

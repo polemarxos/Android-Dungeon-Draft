@@ -9,7 +9,7 @@ namespace DungeonDraft
         FightStart,  // enemies listed in names
         HeroHit,     // hero strikes enemy idx for a
         EnemyHit,    // enemy idx strikes hero for a
-        AllyHit,     // skeleton ally strikes enemy idx for a
+        AllyHit,     // skeleton ally / thorns / drain strikes enemy idx for a (s = what)
         EnemyDie,    // enemy idx dies
         EnemyHeal,   // enemy idx heals a
         Summon,      // a skeleton joins at idx 0
@@ -25,6 +25,7 @@ namespace DungeonDraft
         Buff,        // text s
         Text,        // floating text s
         Exit,
+        Dodge,       // the hero dodges enemy idx
     }
 
     public class Ev
@@ -38,6 +39,7 @@ namespace DungeonDraft
         public List<int> hps;        // FightStart: enemy hp
         public List<int> arts;       // FightStart: enemy art ids
         public List<Color> skins;
+        public Item item;            // Gear: what was found
     }
 
     public class FloorResult
@@ -45,7 +47,7 @@ namespace DungeonDraft
         public bool died, victory;
         public int gold, xp, souls, over;
         public int goldBefore;
-        public List<string> found = new List<string>();
+        public List<Item> found = new List<Item>();
         public string killer;
     }
 
@@ -103,8 +105,9 @@ namespace DungeonDraft
             E(EvKind.Gold, amount, why);
         }
 
-        void Heal(int amount)
+        void Heal(int amount, bool full = false)
         {
+            if (!full && amount > 0) amount = Mathf.RoundToInt(amount * (1f + run.HealBonus / 100f));
             int before = run.hp;
             run.hp = Mathf.Min(run.MaxHp, run.hp + amount);
             if (run.hp > before) E(EvKind.Heal, run.hp - before);
@@ -130,6 +133,13 @@ namespace DungeonDraft
         /// <summary>The hero drops to 0 HP. Second Chance (Sanctum) brings them back once per run.</summary>
         bool Dies(string killer)
         {
+            if (run.HasFx("phoenix") && !run.phoenixUsed)
+            {
+                run.phoenixUsed = true;
+                run.hp = Mathf.Max(1, Mathf.CeilToInt(run.MaxHp * 0.3f));
+                E(EvKind.Revive, run.hp, "Phoenix Feather!");
+                return false;
+            }
             if (run.revives > 0)
             {
                 run.revives--;
@@ -144,13 +154,46 @@ namespace DungeonDraft
             return true;
         }
 
-        int TrapDamage(int d) => run.HasPerk("nimble") ? Mathf.Max(1, d / 2) : d;
+        int TrapDamage(int d)
+        {
+            if (run.HasPerk("nimble")) d = Mathf.Max(1, d / 2);
+            return Mathf.Max(1, Mathf.RoundToInt(d * (1f - run.TrapRes / 100f)));
+        }
+
+        /// <summary>Poison sticks unless resisted (resistance is a percent chance).</summary>
+        bool Poisoned()
+        {
+            if (run.PoisonRes >= 100) return false;
+            return rng.Next(100) >= run.PoisonRes;
+        }
+
+        /// <summary>Curses work on the whole floor wherever they were placed (so they can't be tucked away).</summary>
+        void FloorCurses()
+        {
+            foreach (var p in board.Cells())
+            {
+                var c = board.Card(p);
+                if (c == null || c.type != CardType.Curse) continue;
+                at = p;
+                switch (c.id)
+                {
+                    case "haunted_corridor": defBuff -= 1; E(EvKind.Buff, -1, "Haunted: -1 DEF"); break;
+                    case "cursed_idol":
+                        if (run.gold >= 5) Gold(-5, "The idol's whisper");
+                        else Hurt(3, "Cursed Idol");
+                        break;
+                    case "darkness": E(EvKind.Text, 0, "Darkness falls"); break;
+                }
+            }
+            at = GameInfo.Entrance;
+        }
 
         public void Run(List<Vector2Int> route)
         {
             result.goldBefore = run.gold;
             var done = new HashSet<Vector2Int> { GameInfo.Entrance };
             at = GameInfo.Entrance;
+            FloorCurses();
 
             for (int i = 1; i < route.Count && !result.died; i++)
             {
@@ -159,12 +202,12 @@ namespace DungeonDraft
                 if (done.Contains(at)) continue;
                 done.Add(at);
 
-                if (run.poison > 0 && !run.HasGear("silk_cloak"))
+                if (run.PoisonRes >= 100) run.poison = 0;
+                if (run.poison > 0)
                 {
                     run.poison--;
                     if (Hurt(1, "Poison")) break;
                 }
-                else if (run.HasGear("silk_cloak")) run.poison = 0;
 
                 if (at == GameInfo.Exit)
                 {
@@ -224,7 +267,7 @@ namespace DungeonDraft
                         nest = true;
                         E(EvKind.Text, 0, "Nest!");
                     }
-                    if (card.mon.mimic && !run.HasGear("lantern")) E(EvKind.Text, 0, "It's a Mimic!");
+                    if (card.mon.mimic && !run.HasFx("lantern")) E(EvKind.Text, 0, "It's a Mimic!");
                     Fight(foes, card.name, nest);
                     break;
                 }
@@ -237,7 +280,7 @@ namespace DungeonDraft
 
         void Treasure(CardDef c)
         {
-            bool pick = run.HasGear("lockpick");
+            bool pick = run.HasFx("lockpick");
             switch (c.id)
             {
                 case "coin_cache": Gold(8); break;
@@ -249,16 +292,16 @@ namespace DungeonDraft
                 case "armory":
                 {
                     bool blessed = board.HasCombo(combos, at, ComboKind.Blessed);
-                    var g = RunState.RollGear(meta, rng, blessed ? 1 : 0, blessed ? 2 : 1);
-                    Found(g);
+                    Found(Items.Roll(run, meta, rng, blessed ? 2 : 0, blessed ? 3 : 2));
                     break;
                 }
                 case "relic_altar":
                 {
                     if (!pick) { run.baseMaxHp = Mathf.Max(5, run.baseMaxHp - 5); run.ClampHp(); E(EvKind.Text, 0, "-5 Max HP"); }
                     else E(EvKind.Text, 0, "Lockpicked!");
-                    var g = RunState.RollGear(meta, rng, 1, 3);
-                    Found(g);
+                    // deeper altars sometimes hold a piece of the Lich Lord's regalia
+                    if (run.floor >= 4 && rng.NextDouble() < 0.25) Found(Items.RollSet(run, "lich", rng));
+                    else Found(Items.Roll(run, meta, rng, 2, 4));
                     break;
                 }
                 case "gem_vein":
@@ -270,11 +313,12 @@ namespace DungeonDraft
             }
         }
 
-        void Found(GearDef g)
+        void Found(Item it)
         {
-            bool kept = run.Stash(g.id);
-            result.found.Add(g.id);
-            var e = E(EvKind.Gear, 0, g.id);
+            bool kept = run.Stash(it);
+            result.found.Add(it);
+            var e = E(EvKind.Gear, kept ? 0 : Items.Shards(it), Items.Name(it));
+            e.item = it;
             e.b = kept ? 1 : 0;
         }
 
@@ -283,17 +327,24 @@ namespace DungeonDraft
             switch (c.id)
             {
                 case "campfire":
-                    if (board.HasCombo(combos, at, ComboKind.Bonfire)) Heal(run.MaxHp);
+                    if (board.HasCombo(combos, at, ComboKind.Bonfire)) Heal(run.MaxHp, true);
                     else Heal(Mathf.CeilToInt(run.MaxHp * (run.HasPerk("medic") ? 0.5f : 0.3f)));
                     break;
                 case "shrine": atkBuff += 2; E(EvKind.Buff, 2, "+2 ATK"); break;
                 case "library": run.extraDraw += 2; E(EvKind.Buff, 0, "+2 cards next floor"); break;
                 case "fountain":
-                    Heal(run.MaxHp);
+                    Heal(run.MaxHp, true);
                     run.deck.Remove("fountain");
                     E(EvKind.Text, 0, "The fountain runs dry");
                     break;
-                case "blacksmith": run.weaponBonus++; E(EvKind.Buff, 1, "Weapon +1 ATK"); break;
+                case "blacksmith":
+                {
+                    // the forge upgrades the main-hand weapon (or the off hand if that's better to improve)
+                    var w = run.Worn(EqSlot.Main) ?? run.Worn(EqSlot.Off);
+                    if (w != null && w.up < Items.MaxUpgrade) { w.up++; E(EvKind.Buff, 1, Items.Name(w)); }
+                    else { atkBuff += 2; E(EvKind.Buff, 2, "+2 ATK"); }
+                    break;
+                }
                 case "merchant":
                 {
                     int bought = 0;
@@ -312,7 +363,7 @@ namespace DungeonDraft
 
         void Trap(CardDef c)
         {
-            bool boots = run.HasGear("feather_boots");
+            bool boots = run.HasFx("feather");
             switch (c.id)
             {
                 case "spike_hall": Hurt(TrapDamage(4), "Spikes"); break;
@@ -322,7 +373,7 @@ namespace DungeonDraft
                     else { spdBuff += 1; E(EvKind.Buff, 1, "+1 SPD"); }
                     break;
                 case "gas_vent":
-                    if (run.HasGear("silk_cloak")) E(EvKind.Text, 0, "Immune to poison");
+                    if (!Poisoned()) E(EvKind.Text, 0, "Resisted the poison");
                     else { run.poison = Mathf.Max(run.poison, 3); E(EvKind.Text, 0, "Poisoned!"); }
                     break;
                 case "pit":
@@ -336,12 +387,13 @@ namespace DungeonDraft
         {
             switch (c.id)
             {
-                case "haunted_corridor": defBuff -= 2; E(EvKind.Buff, -2, "-2 DEF"); break;
+                // walking through a curse doubles its floor-wide effect
+                case "haunted_corridor": defBuff -= 1; E(EvKind.Buff, -1, "-1 more DEF"); break;
                 case "cursed_idol":
-                    if (run.gold >= 10) Gold(-10, "The idol takes its due");
-                    else Hurt(5, "Cursed Idol");
+                    if (run.gold >= 5) Gold(-5, "The idol takes its due");
+                    else Hurt(3, "Cursed Idol");
                     break;
-                case "darkness": E(EvKind.Text, 0, "It's pitch dark..."); break;
+                case "darkness": spdBuff -= 2; E(EvKind.Buff, -2, "Lost in the dark: -2 SPD"); break;
             }
         }
 
@@ -351,20 +403,31 @@ namespace DungeonDraft
             var foe = new Foe
             {
                 def = m, name = m.name,
-                max = scale ? Mathf.RoundToInt(m.hp * (1f + 0.16f * f)) : m.hp,
-                atk = m.atk + (scale ? (m.count > 1 ? f / 3 : (f + 1) / 2) : 0),
-                def_ = m.def + (scale ? f / 4 : 0),
+                // monsters keep pace with the gear the hero finds (item level follows the floor)
+                max = scale ? Mathf.RoundToInt(m.hp * (1f + HpK * f + HpK2 * f * f)) : m.hp,
+                atk = m.atk + (scale ? (m.count > 1 ? Mathf.RoundToInt(f * AtkK * 0.6f) : Mathf.RoundToInt(f * AtkK)) : 0),
+                def_ = m.def + (scale ? Mathf.RoundToInt(f * DefK) : 0),
                 spd = m.spd, undead = m.undead, art = m.art, skin = m.skin,
             };
             // Ascension
             bool boss = m.summonEvery > 0 || m.drain > 0;
             float hpMul = 1f + (run.Asc(1) ? 0.1f : 0f) + (run.Asc(9) ? 0.15f : 0f) + (boss && run.Asc(5) ? 0.25f : 0f);
+            // the second half of the dungeon (after the Warden) hits harder
+            if (scale && run.floor > 5) { foe.max = Mathf.RoundToInt(foe.max * Act2Hp); foe.atk += Act2Atk; }
+            if (boss) { foe.max = Mathf.RoundToInt(foe.max * BossHp); foe.atk += Mathf.RoundToInt(BossAtk * (run.floor >= 10 ? 1.5f : 1f)); }
             foe.max = Mathf.Max(1, Mathf.RoundToInt(foe.max * hpMul));
             if (run.Asc(4)) foe.atk += 1;
             if (boss && run.Asc(10)) foe.atk += 1;
             foe.hp = foe.max;
             return foe;
         }
+
+        /// <summary>Armour soaks damage, but at least 30% of a hit always gets through (stacked DEF can't make you immune).</summary>
+        public static int Hit(int atk, int def) => Mathf.Max(1, Mathf.Max(atk - def, Mathf.CeilToInt(atk * ArmourFloor)));
+        public static float ArmourFloor = 0.3f;
+
+        public static float Act2Hp = 1.2f; public static int Act2Atk = 2;
+        public static float HpK = 0.28f, HpK2 = 0.03f, AtkK = 1.0f, DefK = 0.35f, BossHp = 1.35f, BossAtk = 2f;
 
         /// <summary>Returns true if the hero survives.</summary>
         bool Fight(List<CardDef> rooms, string title, bool nest = false)
@@ -407,7 +470,10 @@ namespace DungeonDraft
                 Strike(foes, 0, 10, EvKind.HeroHit);
             }
 
-            bool ally = run.HasGear("warden_crown");
+            bool ally = run.HasFx("ally");
+            firstBlow = run.HasFx("firstblow");
+            rage = 0;
+            if (run.HasFx("dawn")) Heal(4);
             int maxSpd = 0;
             foreach (var fo in foes) maxSpd = Mathf.Max(maxSpd, fo.spd);
             bool heroFirst = Spd >= maxSpd;
@@ -439,20 +505,30 @@ namespace DungeonDraft
             Xp(xp);
             if (gearDrop)
             {
-                var g = RunState.RollGear(meta, rng, rooms[0].type == CardType.Boss ? 1 : 0, 3);
-                Found(g);
+                bool boss = rooms[0].type == CardType.Boss;
+                if (boss)
+                {
+                    // the Warden's hoard: a piece of his set and a magic-or-better item
+                    Found(Items.RollSet(run, "warden", rng));
+                    Found(Items.Roll(run, meta, rng, 1, 4));
+                }
+                else Found(Items.Roll(run, meta, rng, 1, 4));
             }
-            if (run.HasGear("bloodstone")) Heal(2);
+            if (run.HasFx("bloodstone")) Heal(2);
             if (run.HasPerk("second_wind")) Heal(4);
             return true;
         }
 
         static bool AllDead(List<Foe> foes) { foreach (var f in foes) if (f.hp > 0) return false; return true; }
 
+        bool firstBlow;
+        int rage;
+
         void HeroTurn(List<Foe> foes, int round, bool ally)
         {
             int target = FirstAlive(foes);
             if (target < 0) return;
+            if (run.HasFx("rage")) rage = round - 1;
             HeroStrike(foes, target);
             if (Spd > foes[target].spd && round % 3 == 0)
             {
@@ -462,29 +538,38 @@ namespace DungeonDraft
             if (ally)
             {
                 target = FirstAlive(foes);
-                if (target >= 0) Strike(foes, target, 2, EvKind.AllyHit);
+                if (target >= 0) Strike(foes, target, 2, EvKind.AllyHit).s = "ally";
             }
+            if (run.SetCount("lich") >= 4)
+                for (int k = 0; k < foes.Count; k++)
+                    if (foes[k].hp > 0) { Strike(foes, k, 2, EvKind.AllyHit).s = "drain"; Heal(1); }
         }
 
         void HeroStrike(List<Foe> foes, int target)
         {
             var fo = foes[target];
-            int dmg = Mathf.Max(1, Atk - fo.def_);
+            int dmg = Hit(Atk + rage, fo.def_);
+            if (run.HasFx("venom")) dmg += 2;
             if (fo.undead)
             {
-                if (run.HasGear("holy_mace")) dmg *= 2;
+                if (run.VsUndead > 0) dmg = Mathf.RoundToInt(dmg * (1f + run.VsUndead / 100f));
+                if (run.HasFx("holy")) dmg *= 2;
                 if (run.HasPerk("slayer")) dmg += 2;
             }
-            Strike(foes, target, dmg, EvKind.HeroHit);
-            if (run.HasGear("vampire_fang"))
+            bool crit = run.Crit > 0 && rng.Next(100) < run.Crit;
+            if (crit) dmg *= 2;
+            if (firstBlow) { dmg *= 3; firstBlow = false; crit = true; }
+            var hit = Strike(foes, target, dmg, EvKind.HeroHit);
+            if (crit) hit.s = "crit";
+            if (run.Lifesteal > 0)
             {
-                vampCarry += dmg * 0.25f;
+                vampCarry += dmg * run.Lifesteal / 100f;
                 int h = Mathf.FloorToInt(vampCarry);
                 if (h > 0) { vampCarry -= h; Heal(h); }
             }
         }
 
-        void Strike(List<Foe> foes, int target, int dmg, EvKind kind)
+        Ev Strike(List<Foe> foes, int target, int dmg, EvKind kind)
         {
             var fo = foes[target];
             fo.hp -= dmg;
@@ -496,6 +581,7 @@ namespace DungeonDraft
                 fo.hp = 0;
                 E(EvKind.EnemyDie).idx = target;
             }
+            return e;
         }
 
         /// <summary>All living monsters act. Returns true if the hero died.</summary>
@@ -505,12 +591,22 @@ namespace DungeonDraft
             {
                 var fo = foes[i];
                 if (fo.hp <= 0) continue;
+                if (run.Dodge > 0 && rng.Next(100) < run.Dodge)
+                {
+                    E(EvKind.Dodge).idx = i;
+                    continue;
+                }
                 int effDef = Mathf.RoundToInt(Def * (1f - fo.def.pierce));
-                int dmg = Mathf.Max(1, fo.atk - effDef);
+                int dmg = Hit(fo.atk, effDef);
                 run.hp -= dmg;
                 var e = E(EvKind.EnemyHit, dmg);
                 e.idx = i;
-                if (fo.def.poison && !run.HasGear("silk_cloak")) run.poison = Mathf.Max(run.poison, 3);
+                if (fo.def.poison && Poisoned()) run.poison = Mathf.Max(run.poison, 3);
+                if (run.Thorns > 0 && run.hp > 0)
+                {
+                    Strike(foes, i, run.Thorns, EvKind.AllyHit).s = "thorns";
+                    if (fo.hp <= 0) continue;
+                }
                 if (fo.def.drain > 0)
                 {
                     run.hp -= fo.def.drain;

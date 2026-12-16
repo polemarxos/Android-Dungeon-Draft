@@ -188,7 +188,7 @@ namespace DungeonDraft
             sel = -1;
             dio.ClearBoard();
             dio.SyncBoard(board);
-            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)));
+            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
             heroCell = GameInfo.Entrance;
             dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + new Vector3(0, 0.02f, -0.12f));
             dio.hero.Face(Vector3.forward);
@@ -672,9 +672,10 @@ namespace DungeonDraft
                 }
                 case EvKind.Gear:
                 {
-                    var g = Db.Gear[e.s];
+                    var col = e.item != null ? Items.RarityColor(e.item.R) : Color.white;
                     float rx = skipping || inFight ? 0f : RoomAct(hero, "gear");
-                    Float(Above(hero, 0.7f), g.name + (e.b == 1 ? "" : " (pack full: sold)"), Db.RarityColor(g.rarity), 1.1f, true);
+                    Float(Above(hero, 0.7f), e.s + (e.b == 1 ? "" : " (pack full: +" + e.a + " shards)"), col, 1.1f, true);
+                    if (e.item != null && e.item.r >= 3 && !skipping) Fx.Burst(Mid(hero) + Vector3.up * 0.2f, "magic");
                     sfx.Play("gear");
                     return 0.8f + rx;
                 }
@@ -830,7 +831,7 @@ namespace DungeonDraft
             board = b;
             dio.ClearBoard();
             dio.SyncBoard(board);
-            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)));
+            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
             dio.hero.Place(Diorama.Cell(new Vector2Int(1, 1)) + new Vector3(-0.22f, 0.02f, -0.18f));
             dio.hero.Face(new Vector3(0.6f, 0, 0.5f));
         }
@@ -926,14 +927,27 @@ namespace DungeonDraft
             run.Save();
         }
 
+        /// <summary>Rebuilds the hero model after gear changes, keeping where it stands.</summary>
+        void RefreshHeroLook()
+        {
+            if (run == null || dio.hero == null) return;
+            var pos = dio.hero.transform.localPosition;
+            var rot = dio.hero.transform.localRotation;
+            dio.SpawnHero(run.H, Db.Cos(meta.HeroLook(run.hero)), run);
+            dio.hero.Place(pos);
+            dio.hero.transform.localRotation = rot;
+            dio.hero.Face(rot * Vector3.forward);
+        }
+
         void BuyGear(int i)
         {
-            var g = Db.Gear[run.shop[i]];
-            if (run.gold < run.GearPrice(g)) { Toast("Not enough gold"); return; }
-            if (run.pack.Count >= run.PackSize) { Toast("Your backpack is full"); return; }
-            run.gold -= run.GearPrice(g);
-            run.pack.Add(g.id);
-            run.shop.RemoveAt(i);
+            var it = run.shopItems[i];
+            if (it.Empty) return;
+            if (run.gold < run.GearPrice(it)) { Toast("Not enough gold"); return; }
+            if (run.bag.Count >= run.PackSize) { Toast("Your backpack is full"); return; }
+            run.gold -= run.GearPrice(it);
+            run.bag.Add(it);
+            run.shopItems[i] = new Item();
             sfx.Play("coin");
             run.Save();
         }

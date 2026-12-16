@@ -99,7 +99,7 @@ namespace DungeonDraft
         float CampSceneH()
         {
             float avail = (Screen.height - Top - Bot) / U - 19f;
-            return Mathf.Clamp(avail - 118f, 12f, 80f) * U;
+            return Mathf.Clamp(avail - 165f, 10f, 60f) * U;
         }
 
         // ---------------------------------------------------------------- primitives
@@ -260,24 +260,6 @@ namespace DungeonDraft
             float st = U * 1.1f * k;
             foreach (var c in new[] { new Vector2(r.x, r.y), new Vector2(r.xMax, r.y), new Vector2(r.x, r.yMax), new Vector2(r.xMax, r.yMax) })
                 RR(new Rect(c.x - st * 0.5f, c.y - st * 0.5f, st, st), outer, st * 0.5f / U);
-        }
-
-        void GearTile(Rect r, GearDef g, string emptyIcon, bool selected = false, string price = null)
-        {
-            RR(r, new Color(0.12f, 0.1f, 0.15f, 0.95f), 1.6f);
-            if (g == null)
-            {
-                RRLine(r, new Color(1, 1, 1, 0.12f), Mathf.Max(1f, U * 0.25f), 1.6f);
-                if (emptyIcon != null) Ico(new Rect(r.x + r.width * 0.25f, r.y + r.height * 0.15f, r.width * 0.5f, r.width * 0.5f), emptyIcon, Color.white);
-                return;
-            }
-            var rc = Db.RarityColor(g.rarity);
-            GUI.DrawTexture(new Rect(r.x, r.y, r.width, r.height * 0.7f), tGlowDot, ScaleMode.StretchToFill, true, 0, new Color(rc.r, rc.g, rc.b, 0.25f), 0, 0);
-            float isz = Mathf.Min(r.width * 0.62f, r.height * 0.56f);
-            Ico(new Rect(r.x + (r.width - isz) * 0.5f, r.y + r.height * 0.06f, isz, isz), g.id, Color.white);
-            Txt(new Rect(r.x + U * 0.4f, r.y + r.height * 0.6f, r.width - U * 0.8f, r.height * 0.4f - (price != null ? 3.2f * U : 0f)), g.name, 2.1f, Ink, TextAnchor.MiddleCenter, fBold, true);
-            if (price != null) Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.2f * U), price, 2.3f, GoldC, TextAnchor.MiddleCenter, fBold);
-            RRLine(r, selected ? GoldC : rc, selected ? U * 0.6f : Mathf.Max(1f, U * 0.3f), 1.6f);
         }
 
         // ---------------------------------------------------------------- OnGUI
@@ -600,7 +582,7 @@ namespace DungeonDraft
                 if (res.found.Count > 0)
                 {
                     var names = new List<string>();
-                    foreach (var g in res.found) names.Add(Db.Gear[g].name);
+                    foreach (var g in res.found) names.Add(Items.Name(g));
                     Txt(new Rect(p.x + 3f * U, y, p.width - 6f * U, 4f * U), "Found: " + string.Join(", ", names) + "  (equip it at camp)", 2.7f, Pal.H("8FD0FF"), TextAnchor.MiddleCenter, fBold, false);
                     y += 4.5f * U;
                 }
@@ -647,57 +629,90 @@ namespace DungeonDraft
         }
 
         // ---------------------------------------------------------------- camp
+        static readonly EqSlot[] DollOrder = { EqSlot.Head, EqSlot.Chest, EqSlot.Main, EqSlot.Off, EqSlot.Gloves, EqSlot.Boots, EqSlot.Ring1, EqSlot.Ring2 };
+
+        string EmptyIcon(EqSlot s)
+        {
+            if (s == EqSlot.Main) return run.hero == "barbarian" ? "slot_two" : run.hero == "cleric" ? "slot_book" : "slot_dagger";
+            if (s == EqSlot.Off) return run.hero == "barbarian" ? "slot_none" : run.hero == "cleric" ? "slot_relic" : "slot_dagger";
+            return "slot_" + s;
+        }
+
+        bool SlotUsed(EqSlot s) => !(s == EqSlot.Off && run.hero == "barbarian");
+
         void DrawCamp()
         {
             float y0 = BoardBottomGui() + 1f * U;
             Rect p = new Rect(X0 + 2f * U, y0, CW - 4f * U, Screen.height - Bot - y0 - 2f * U);
             Panel(p);
             float x = p.x + 3f * U, w = p.width - 6f * U;
-            float y = p.y + 1.5f * U;
-            Txt(new Rect(p.x, y, p.width, 6f * U), "CAMP", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
-            y += 7f * U;
+            float t = Mathf.Clamp((p.height - 62f * U) / 6.1f, 10f * U, 19f * U);   // tile height, fitted to the screen
+            float y = p.y + 1.2f * U;
+            Txt(new Rect(p.x, y, p.width, 5.5f * U), "CAMP", 4.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            Ico(new Rect(p.xMax - 15f * U, y + 0.6f * U, 4f * U, 4f * U), "shard", Color.white);
+            Txt(new Rect(p.xMax - 10.5f * U, y, 8f * U, 5.5f * U), run.shards.ToString(), 3f, Pal.H("8AE0FF"), TextAnchor.MiddleLeft, fBold);
+            y += 6.2f * U;
 
             // rest
             bool canRest = run.gold >= run.HealPrice && run.hp < run.MaxHp;
-            if (Button(new Rect(x, y, w, 8f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.3f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3.2f)) Rest();
-            y += 10f * U;
+            if (Button(new Rect(x, y, w, 7.5f * U), "Rest: heal " + Mathf.CeilToInt(run.MaxHp * 0.3f) + " HP  (" + run.HealPrice + " gold)", Btn.Normal, canRest, 3f)) Rest();
+            y += 8.8f * U;
 
-            // gear
-            Txt(new Rect(x, y, w, 4.5f * U), "EQUIPPED", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
-            Txt(new Rect(x + w * 0.42f, y, w * 0.58f, 4.5f * U), "BACKPACK  (tap to equip or sell)", 2.4f, Dim, TextAnchor.MiddleLeft, fTitle, false);
-            y += 5f * U;
-            int tiles = 3 + run.PackSize;
-            float tw = (w - 3f * U - (tiles - 2) * 0.8f * U) / tiles;
-            float th = tw * 1.15f;
-            string[] empty = { "slot_weapon", "slot_armor", "slot_trinket" };
-            for (int i = 0; i < 3; i++)
+            // ---- equipment around the hero ----
+            Txt(new Rect(x, y, w, 4f * U), "EQUIPPED  (tap for details)", 2.5f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            y += 4.5f * U;
+            float g = 1f * U;
+            float tw = Mathf.Min(t * 1.05f, (w - 3f * g) / 4f);
+            float gx = x + (w - (tw * 4f + 3f * g)) * 0.5f;
+            Rect Cell(int col, int row) => new Rect(gx + col * (tw + g), y + row * (t + g), tw, t);
+            var at = new Dictionary<EqSlot, Rect>
             {
-                Rect r = new Rect(x + i * (tw + 0.8f * U), y, tw, th);
-                GearTile(r, run.Eq((Slot)i), empty[i]);
-                if (Hit(r) && run.Eq((Slot)i) != null) { gearPopSlot = i; gearPopPack = -1; sfx.Play("click"); }
-            }
-            float px = x + 3f * (tw + 0.8f * U) + 3f * U;
-            for (int i = 0; i < run.PackSize; i++)
+                { EqSlot.Head, Cell(1, 0) }, { EqSlot.Chest, Cell(2, 0) },
+                { EqSlot.Main, Cell(0, 1) }, { EqSlot.Off, Cell(3, 1) },
+                { EqSlot.Gloves, Cell(0, 2) }, { EqSlot.Boots, Cell(3, 2) },
+                { EqSlot.Ring1, Cell(1, 3) }, { EqSlot.Ring2, Cell(2, 3) },
+            };
+            foreach (var kv in at)
             {
-                Rect r = new Rect(px + i * (tw + 0.8f * U), y, tw, th);
-                GearTile(r, i < run.pack.Count ? Db.Gear[run.pack[i]] : null, null);
-                if (i < run.pack.Count && Hit(r)) { gearPopPack = i; gearPopSlot = -1; sfx.Play("click"); }
+                var it = run.Worn(kv.Key);
+                GearTile(kv.Value, it, EmptyIcon(kv.Key), false, null, SlotUsed(kv.Key) ? Items.SlotName(kv.Key) : "Two-hander");
+                if (it != null && Hit(kv.Value)) { gearPopSlot = (int)kv.Key; gearPopPack = -1; rerollSel = 0; sfx.Play("click"); }
             }
-            y += th + 3f * U;
+            // corners: set bonuses and the hero
+            Rect info = new Rect(Cell(1, 1).x, Cell(1, 1).y, tw * 2f + g, t * 2f + g);
+            RR(info, new Color(0.08f, 0.07f, 0.1f, 0.9f), 1.6f);
+            HeroStatsBox(info);
+            SetNotes(Cell(0, 0), Cell(3, 0), Cell(0, 3), Cell(3, 3));
+            y += 4f * t + 3f * g + 2f * U;
 
-            // shop
-            Txt(new Rect(x, y, w, 4.5f * U), "TRADER", 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
-            y += 5f * U;
-            int nG = 2 + (run.traderSlots >= 1 ? 1 : 0), nC = 2 + (run.traderSlots >= 2 ? 1 : 0), nS = nG + nC;
+            // ---- backpack ----
+            Txt(new Rect(x, y, w, 4f * U), "BACKPACK " + run.bag.Count + "/" + run.PackSize + "  (tap to equip or salvage)", 2.5f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            y += 4.5f * U;
+            int n = run.PackSize;
+            float bw = Mathf.Min((w - (n - 1) * g) / n, t * 0.95f), bh = Mathf.Min(bw * 1.05f, t * 0.9f);
+            float bx = x + (w - (bw * n + (n - 1) * g)) * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                Rect r = new Rect(bx + i * (bw + g), y, bw, bh);
+                var it = i < run.bag.Count ? run.bag[i] : null;
+                GearTile(r, it, null, false, null, null, it != null && Better(it));
+                if (it != null && Hit(r)) { gearPopPack = i; gearPopSlot = -1; rerollSel = 0; sfx.Play("click"); }
+            }
+            y += bh + 2f * U;
+
+            // ---- trader ----
+            Txt(new Rect(x, y, w, 4f * U), "TRADER", 2.5f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            y += 4.5f * U;
+            int nG = run.shopItems.Count, nC = 2 + (run.traderSlots >= 2 ? 1 : 0), nS = nG + nC;
             float sw = (w - (nS - 1) * 1.5f * U) / nS;
-            float sh = Mathf.Min(sw * 1.45f, 26f * U);
+            float sh = Mathf.Min(sw * 1.4f, t * 1.25f);
             for (int i = 0; i < nG; i++)
             {
                 Rect r = new Rect(x + i * (sw + 1.5f * U), y, sw, sh);
-                if (i < run.shop.Count)
+                var it = run.shopItems[i];
+                if (!it.Empty)
                 {
-                    var g = Db.Gear[run.shop[i]];
-                    GearTile(r, g, null, false, run.GearPrice(g) + " gold");
+                    GearTile(r, it, null, false, run.GearPrice(it) + " gold", null, Better(it));
                     if (Hit(r)) { gearPopPack = -1; gearPopSlot = -1; shopPop = i; sfx.Play("click"); }
                 }
                 else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
@@ -715,17 +730,17 @@ namespace DungeonDraft
                 }
                 else { RR(r, new Color(1, 1, 1, 0.04f), 1.6f); Txt(r, "Sold", 2.6f, Dim, TextAnchor.MiddleCenter, fBody, false); }
             }
-            y += sh + 2.5f * U;
+            y += sh + 2f * U;
 
-            float bw = (w - 1.5f * U) / 2f;
+            float hw = (w - 1.5f * U) / 2f;
             bool canRemove = !run.removedCard && run.gold >= run.RemovePrice && run.deck.Count > 8;
-            if (Button(new Rect(x, y, bw, 8f * U), run.removedCard ? "Card removed" : "Remove a card (" + run.RemovePrice + ")", Btn.Normal, canRemove, 2.8f)) { deckView = true; deckRemove = true; }
-            if (Button(new Rect(x + bw + 1.5f * U, y, bw, 8f * U), "View deck (" + run.deck.Count + ")", Btn.Normal, true, 2.8f)) { deckView = true; deckRemove = false; }
-            y += 10f * U;
+            if (Button(new Rect(x, y, hw, 7.5f * U), run.removedCard ? "Card removed" : "Remove a card (" + run.RemovePrice + ")", Btn.Normal, canRemove, 2.7f)) { deckView = true; deckRemove = true; }
+            if (Button(new Rect(x + hw + 1.5f * U, y, hw, 7.5f * U), "View deck (" + run.deck.Count + ")", Btn.Normal, true, 2.7f)) { deckView = true; deckRemove = false; }
+            y += 8.8f * U;
 
-            float dy = Mathf.Max(y, p.yMax - 11f * U);
+            float dy = Mathf.Max(y, p.yMax - 10.5f * U);
             string next = run.floor + 1 == GameInfo.Floors ? "Descend to the final floor" : "Descend to floor " + (run.floor + 1);
-            if (Button(new Rect(x, dy, w, 9.5f * U), next, Btn.Primary, true, 3.8f)) Descend();
+            if (Button(new Rect(x, dy, w, 9f * U), next, Btn.Primary, true, 3.6f)) Descend();
 
             bool keep = blockBase;
             blockBase = OverlayOpen;
@@ -734,45 +749,187 @@ namespace DungeonDraft
             blockBase = keep;
         }
 
-        int shopPop = -1, shopCardPop = -1;
+        /// <summary>True if wearing this would raise the hero's attack, defence and health overall.</summary>
+        bool Better(Item it)
+        {
+            if (it == null || it.Empty || !run.CanWear(it)) return false;
+            var cur = run.Worn(run.BestSlot(it));
+            if (cur == null) return true;
+            return Score(Items.StatsOf(it)) > Score(Items.StatsOf(cur)) + 0.5f;
+        }
+
+        static float Score(Stats s) => s.atk * 3f + s.def * 3f + s.hp * 0.6f + s.spd * 2f + s.crit * 0.35f + s.dodge * 0.4f + s.life * 0.35f + s.thorns * 1.5f
+                                     + s.gold * 0.05f + s.undead * 0.06f + s.pres * 0.03f + s.tres * 0.04f + s.heal * 0.06f;
+
+        void HeroStatsBox(Rect r)
+        {
+            float lh = r.height / 6.2f;
+            float y = r.y + lh * 0.3f;
+            Txt(new Rect(r.x, y, r.width, lh), run.H.name, 2.6f, GoldC, TextAnchor.MiddleCenter, fTitle, false);
+            y += lh;
+            Txt(new Rect(r.x, y, r.width, lh), "HP " + run.MaxHp + "   ATK " + run.Atk, 2.7f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += lh;
+            Txt(new Rect(r.x, y, r.width, lh), "DEF " + run.Def + "   SPD " + run.Spd, 2.7f, Ink, TextAnchor.MiddleCenter, fBold);
+            y += lh;
+            var extra = new List<string>();
+            if (run.Crit > 0) extra.Add("Crit " + run.Crit + "%");
+            if (run.Dodge > 0) extra.Add("Dodge " + run.Dodge + "%");
+            if (run.Lifesteal > 0) extra.Add("Leech " + run.Lifesteal + "%");
+            if (run.Thorns > 0) extra.Add("Thorns " + run.Thorns);
+            if (run.Gear.gold > 0) extra.Add("Gold +" + run.Gear.gold + "%");
+            if (run.VsUndead > 0) extra.Add("Undead +" + run.VsUndead + "%");
+            if (run.HealBonus > 0) extra.Add("Heal +" + run.HealBonus + "%");
+            if (run.PoisonRes > 0) extra.Add("Poison res " + run.PoisonRes + "%");
+            if (run.TrapRes > 0) extra.Add("Trap res " + run.TrapRes + "%");
+            for (int i = 0; i < extra.Count && i < 6; i += 2)
+            {
+                string line = extra[i] + (i + 1 < extra.Count ? "   " + extra[i + 1] : "");
+                Txt(new Rect(r.x, y, r.width, lh), line, 2.2f, Pal.H("9FD8FF"), TextAnchor.MiddleCenter, fBody, false);
+                y += lh * 0.8f;
+            }
+        }
+
+        void SetNotes(params Rect[] corners)
+        {
+            int k = 0;
+            foreach (var set in Items.Sets.Values)
+            {
+                int c = run.SetCount(set.id);
+                if (c == 0 || k >= corners.Length) continue;
+                var r = corners[k++];
+                var col = Items.RarityColor(Rarity.Set);
+                Txt(new Rect(r.x, r.y + r.height * 0.08f, r.width, r.height * 0.3f), set.name, 2.1f, col, TextAnchor.MiddleCenter, fBold);
+                Txt(new Rect(r.x, r.y + r.height * 0.36f, r.width, r.height * 0.26f), c + "/4 pieces", 2f, Dim, TextAnchor.MiddleCenter, fBody, false);
+                Txt(new Rect(r.x, r.y + r.height * 0.6f, r.width, r.height * 0.36f), c >= 4 ? "Full set!" : c >= 2 ? set.two : "2: " + set.two, 1.9f, c >= 2 ? col : Dim, TextAnchor.UpperCenter, fBody, true);
+            }
+        }
+
+        void GearTile(Rect r, Item it, string emptyIcon, bool selected = false, string price = null, string emptyLabel = null, bool upgrade = false)
+        {
+            RR(r, new Color(0.12f, 0.1f, 0.15f, 0.95f), 1.6f);
+            if (it == null || it.Empty)
+            {
+                RRLine(r, new Color(1, 1, 1, 0.12f), Mathf.Max(1f, U * 0.25f), 1.6f);
+                float es = Mathf.Min(r.width, r.height) * 0.48f;
+                if (emptyIcon != null) Ico(new Rect(r.x + (r.width - es) * 0.5f, r.y + r.height * 0.12f, es, es), emptyIcon, Color.white);
+                if (emptyLabel != null) Txt(new Rect(r.x, r.y + r.height * 0.64f, r.width, r.height * 0.3f), emptyLabel, 1.9f, new Color(1, 1, 1, 0.3f), TextAnchor.MiddleCenter, fBody, false);
+                return;
+            }
+            var rc = Items.RarityColor(it.R);
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, r.height * 0.7f), tGlowDot, ScaleMode.StretchToFill, true, 0, new Color(rc.r, rc.g, rc.b, it.r > 0 ? 0.3f : 0.15f), 0, 0);
+            float isz = Mathf.Min(r.width * 0.6f, r.height * (price != null ? 0.48f : 0.54f));
+            GUI.DrawTexture(new Rect(r.x + (r.width - isz) * 0.5f, r.y + r.height * 0.05f, isz, isz), Icons.Item(it), ScaleMode.ScaleToFit, true);
+            float nameH = r.height * 0.4f - (price != null ? 3.2f * U : 0f);
+            Txt(new Rect(r.x + U * 0.4f, r.y + r.height * 0.58f - (price != null ? 1.2f * U : 0f), r.width - U * 0.8f, nameH), it.B.name + (it.up > 0 ? " +" + it.up : ""), r.width > 15f * U ? 2.1f : 1.8f, Ink, TextAnchor.MiddleCenter, fBold, true);
+            if (price != null) Txt(new Rect(r.x, r.yMax - 3.6f * U, r.width, 3.2f * U), price, 2.3f, GoldC, TextAnchor.MiddleCenter, fBold);
+            if (upgrade)
+            {
+                float a = 3f * U;
+                Poly3(new Vector2(r.xMax - a * 1.1f, r.y + a * 1.05f), new Vector2(r.xMax - a * 0.15f, r.y + a * 1.05f), new Vector2(r.xMax - a * 0.62f, r.y + a * 0.2f), Pal.H("6FE08A"));
+            }
+            RRLine(r, selected ? GoldC : rc, selected ? U * 0.6f : Mathf.Max(1f, U * (it.r > 0 ? 0.45f : 0.3f)), 1.6f);
+        }
+
+        void Poly3(Vector2 a, Vector2 b, Vector2 c, Color col)
+        {
+            // small triangle from three thin quads (IMGUI has no polygons): a filled up-arrow marker
+            float h = b.y - c.y;
+            for (int i = 0; i < 6; i++)
+            {
+                float k = i / 6f;
+                float yy = c.y + h * k;
+                float half = (b.x - a.x) * 0.5f * k;
+                Fill(new Rect(c.x - half, yy, half * 2f, h / 6f + 0.5f), col);
+            }
+        }
+
+        int shopPop = -1, shopCardPop = -1, rerollSel;
 
         Rect Modal(float hU)
         {
             Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0, 0, 0, 0.6f));
-            Rect r = new Rect(X0 + 8f * U, Screen.height * 0.5f - hU * U * 0.5f, CW - 16f * U, hU * U);
+            Rect r = new Rect(X0 + 6f * U, Screen.height * 0.5f - hU * U * 0.5f, CW - 12f * U, hU * U);
             Panel(r);
             return r;
         }
 
-        void GearInfo(Rect m, GearDef g, ref float y)
+        /// <summary>Item card: picture, name, kind, stats compared with what's worn, extras, special rule and set bonus.</summary>
+        void GearInfo(Rect m, Item it, Item compare, ref float y, bool rerollable = false)
         {
-            var rc = Db.RarityColor(g.rarity);
-            GearTile(new Rect(m.x + m.width * 0.5f - 10f * U, y, 20f * U, 23f * U), g, null);
-            y += 25f * U;
-            Txt(new Rect(m.x, y, m.width, 5f * U), g.name.ToUpperInvariant(), 4f, rc, TextAnchor.MiddleCenter, fTitle);
+            var rc = Items.RarityColor(it.R);
+            var b = it.B;
+            float ts = 17f * U;
+            GearTile(new Rect(m.x + m.width * 0.5f - ts * 0.45f, y, ts * 0.9f, ts), it, null);
+            y += ts + 1.5f * U;
+            Txt(new Rect(m.x + 2f * U, y, m.width - 4f * U, 5f * U), Items.Name(it).ToUpperInvariant(), 3.5f, rc, TextAnchor.MiddleCenter, fTitle, true);
             y += 5.5f * U;
-            Txt(new Rect(m.x, y, m.width, 4f * U), g.rarity + " " + g.slot.ToString().ToLowerInvariant(), 2.7f, Dim, TextAnchor.MiddleCenter, fBold, false);
-            y += 4.5f * U;
-            string stats = Db.StatLine(g);
-            if (stats.Length > 0) { Txt(new Rect(m.x, y, m.width, 4.5f * U), stats, 3.2f, Ink, TextAnchor.MiddleCenter, fBold); y += 5f * U; }
-            Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 8f * U), g.text, 3f, Ink, TextAnchor.UpperCenter, fBody, false);
-            y += 8f * U;
-            var cur = run.Eq(g.slot);
-            if (cur != null && cur.id != g.id) { Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 4f * U), "Now wearing: " + cur.name + (Db.StatLine(cur).Length > 0 ? " (" + Db.StatLine(cur) + ")" : ""), 2.5f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 5f * U; }
+            string kind = b.slot == ItemSlot.TwoHand ? "two-handed weapon" : b.slot.ToString().ToLowerInvariant();
+            Txt(new Rect(m.x, y, m.width, 3.8f * U), Items.RarityName(it.R) + " " + kind + "  ·  item level " + it.lv, 2.5f, Dim, TextAnchor.MiddleCenter, fBold, false);
+            y += 4.6f * U;
+            if (!run.CanWear(it)) { Txt(new Rect(m.x, y, m.width, 3.8f * U), "Your hero can't use this", 2.6f, Pal.H("FF8A7A"), TextAnchor.MiddleCenter, fBold, false); y += 4.4f * U; }
+
+            // stats with the difference from what's worn now
+            var a = Items.StatsOf(it);
+            var c = compare != null ? Items.StatsOf(compare) : new Stats();
+            float lh = 3.9f * U;
+            foreach (var k in Stats.Keys)
+            {
+                int va = a.Get(k), vc = c.Get(k);
+                if (va == 0 && vc == 0) continue;
+                Rect lr = new Rect(m.x + 6f * U, y, m.width - 12f * U, lh);
+                Txt(new Rect(lr.x, lr.y, lr.width * 0.62f, lr.height), va == 0 ? "—  " + Stats.Short(k) : Stats.Label(k, va), 2.8f, va == 0 ? Dim : Ink, TextAnchor.MiddleLeft, fBold, false);
+                if (compare != null && va != vc)
+                {
+                    int d = va - vc;
+                    Txt(new Rect(lr.x + lr.width * 0.62f, lr.y, lr.width * 0.38f, lr.height), (d > 0 ? "+" : "") + d + (Stats.Percent(k) ? "%" : ""), 2.8f, d > 0 ? Pal.H("6FE08A") : Pal.H("FF7A6A"), TextAnchor.MiddleRight, fBold, false);
+                }
+                y += lh;
+            }
+            // random extras can be rerolled (worn items)
+            if (rerollable && it.ax.Count > 0)
+            {
+                y += 0.8f * U;
+                Txt(new Rect(m.x, y, m.width, 3.4f * U), "Tap an extra to pick it for a reroll", 2.2f, Dim, TextAnchor.MiddleCenter, fBody, false);
+                y += 3.8f * U;
+                for (int i = 0; i < it.ax.Count; i++)
+                {
+                    var ax = it.ax[i];
+                    int cpos = ax.IndexOf(':');
+                    int.TryParse(ax.Substring(cpos + 1), out int v);
+                    Rect lr = new Rect(m.x + 8f * U, y, m.width - 16f * U, 4.2f * U);
+                    bool sel = rerollSel == i;
+                    RR(lr, sel ? new Color(0.25f, 0.45f, 0.6f, 0.45f) : new Color(1, 1, 1, 0.05f), 1.2f);
+                    Txt(lr, Stats.Label(ax.Substring(0, cpos), v), 2.5f, sel ? Pal.H("9FE8FF") : Ink, TextAnchor.MiddleCenter, fBold, false);
+                    if (Hit(lr)) rerollSel = i;
+                    y += 4.8f * U;
+                }
+            }
+            if (b.text != null) { y += 0.5f * U; Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 6.5f * U), b.text, 2.6f, Pal.H("F0D080"), TextAnchor.UpperCenter, fBody, true); y += 6.5f * U; }
+            if (b.set != null)
+            {
+                var set = Items.Sets[b.set];
+                int have = run.SetCount(b.set);
+                Txt(new Rect(m.x + 3f * U, y, m.width - 6f * U, 3.6f * U), set.name + " set (" + have + "/4 worn)", 2.5f, Items.RarityColor(Rarity.Set), TextAnchor.MiddleCenter, fBold, false);
+                y += 3.9f * U;
+                Txt(new Rect(m.x + 3f * U, y, m.width - 6f * U, 3.6f * U), "2: " + set.two + "    4: " + set.four, 2.2f, have >= 2 ? Ink : Dim, TextAnchor.MiddleCenter, fBody, true);
+                y += 5f * U;
+            }
+            if (compare != null && compare != it) { Txt(new Rect(m.x + 3f * U, y, m.width - 6f * U, 3.6f * U), "Compared with: " + Items.Name(compare), 2.2f, Dim, TextAnchor.MiddleCenter, fBody, false); y += 4f * U; }
         }
 
         void DrawShopPop()
         {
-            if (shopPop >= run.shop.Count) { shopPop = -1; return; }
-            var g = Db.Gear[run.shop[shopPop]];
-            Rect m = Modal(72f);
+            if (shopPop >= run.shopItems.Count || run.shopItems[shopPop].Empty) { shopPop = -1; return; }
+            var it = run.shopItems[shopPop];
+            Rect m = Modal(96f);
             float y = m.y + 3f * U;
-            GearInfo(m, g, ref y);
+            GearInfo(m, it, run.CanWear(it) ? run.Worn(run.BestSlot(it)) : null, ref y);
             float bw = (m.width - 7f * U) / 2f;
             float by = m.yMax - 11f * U;
-            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + run.GearPrice(g), Btn.Primary, run.gold >= run.GearPrice(g) && run.pack.Count < run.PackSize, 3.4f)) { BuyGear(shopPop); shopPop = -1; }
+            int price = run.GearPrice(it);
+            if (Button(new Rect(m.x + 3f * U, by, bw, 8.5f * U), "Buy " + price, Btn.Primary, run.gold >= price && run.bag.Count < run.PackSize, 3.4f)) { BuyGear(shopPop); shopPop = -1; }
             if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Close", Btn.Normal)) shopPop = -1;
-            if (run.pack.Count >= run.PackSize) Txt(new Rect(m.x, by - 5f * U, m.width, 4f * U), "Backpack full: sell something first", 2.6f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
+            if (run.bag.Count >= run.PackSize) Txt(new Rect(m.x, by - 5f * U, m.width, 4f * U), "Backpack full: salvage something first", 2.6f, Pal.H("FF9A7A"), TextAnchor.MiddleCenter, fBold, false);
         }
 
         void DrawShopCardPop()
@@ -791,25 +948,51 @@ namespace DungeonDraft
 
         void DrawGearPop()
         {
-            GearDef g = gearPopPack >= 0 && gearPopPack < run.pack.Count ? Db.Gear[run.pack[gearPopPack]] : gearPopSlot >= 0 ? run.Eq((Slot)gearPopSlot) : null;
-            if (g == null) { gearPopPack = gearPopSlot = -1; return; }
-            Rect m = Modal(72f);
+            Item it = gearPopPack >= 0 && gearPopPack < run.bag.Count ? run.bag[gearPopPack] : gearPopSlot >= 0 ? run.Worn((EqSlot)gearPopSlot) : null;
+            if (it == null || it.Empty) { gearPopPack = gearPopSlot = -1; return; }
+            Rect m = Modal(104f);
             float y = m.y + 3f * U;
-            GearInfo(m, g, ref y);
-            float by = m.yMax - 11f * U;
-            float bw = (m.width - 8f * U) / 3f;
-            if (gearPopPack >= 0)
+            bool inBag = gearPopPack >= 0;
+            Item compare = inBag && run.CanWear(it) ? run.Worn(run.BestSlot(it)) : null;
+            GearInfo(m, it, compare, ref y, !inBag);
+            float by2 = m.yMax - 10.5f * U, by1 = by2 - 9.5f * U;
+            float half = (m.width - 7f * U) / 2f;
+            Rect L1 = new Rect(m.x + 3f * U, by1, half, 8f * U), R1 = new Rect(m.x + 4f * U + half, by1, half, 8f * U);
+            Rect L2 = new Rect(m.x + 3f * U, by2, half, 8f * U), R2 = new Rect(m.x + 4f * U + half, by2, half, 8f * U);
+            if (inBag)
             {
-                if (Button(new Rect(m.x + 2.5f * U, by, bw, 8.5f * U), "Equip", Btn.Primary, true, 3.4f)) { run.Equip(gearPopPack); sfx.Play("gear"); run.Save(); gearPopPack = -1; }
-                if (Button(new Rect(m.x + 4f * U + bw, by, bw, 8.5f * U), "Sell " + g.price / 2, Btn.Normal, true, 3f)) { run.SellPack(gearPopPack); sfx.Play("coin"); run.Save(); gearPopPack = -1; }
-                if (Button(new Rect(m.x + 5.5f * U + bw * 2f, by, bw, 8.5f * U), "Close", Btn.Ghost)) gearPopPack = -1;
+                var slots = Items.SlotsFor(it.B);
+                bool can = run.CanWear(it);
+                if (slots.Length == 2 && run.Worn(slots[0]) != null && run.Worn(slots[1]) != null)
+                {
+                    string n0 = slots[0] == EqSlot.Main ? "Replace left" : "Replace ring 1", n1 = slots[1] == EqSlot.Off ? "Replace right" : "Replace ring 2";
+                    if (Button(L1, n0, Btn.Primary, can, 2.9f)) { run.Equip(gearPopPack, slots[0]); Equipped(); }
+                    if (Button(R1, n1, Btn.Primary, can, 2.9f)) { run.Equip(gearPopPack, slots[1]); Equipped(); }
+                }
+                else if (Button(new Rect(L1.x, L1.y, m.width - 6f * U, L1.height), "Equip", Btn.Primary, can, 3.3f)) { run.Equip(gearPopPack, run.BestSlot(it)); Equipped(); }
+                if (Button(L2, "Salvage +" + Items.Shards(it), Btn.Normal, true, 2.9f)) { run.Salvage(gearPopPack); sfx.Play("gear"); run.Save(); gearPopPack = -1; }
+                if (Button(R2, "Close", Btn.Ghost)) gearPopPack = -1;
             }
             else
             {
-                bool room = run.pack.Count < run.PackSize;
-                if (Button(new Rect(m.x + 2.5f * U, by, bw * 1.5f, 8.5f * U), "Unequip", Btn.Normal, room, 3.2f)) { run.Unequip((Slot)gearPopSlot); run.Save(); gearPopSlot = -1; }
-                if (Button(new Rect(m.x + 5.5f * U + bw * 1.5f, by, bw * 1.5f - 3f * U, 8.5f * U), "Close", Btn.Ghost)) gearPopSlot = -1;
+                int ucost = run.Price(Items.UpgradeCost(it));
+                bool canUp = it.up < Items.MaxUpgrade && run.gold >= ucost;
+                if (Button(L1, it.up >= Items.MaxUpgrade ? "Fully upgraded" : "Upgrade  " + ucost + "g", Btn.Primary, canUp, 2.8f)) { if (run.Upgrade(it)) { sfx.Play("hit", 0.7f, 1.4f); Fx.Burst(dio.hero != null ? dio.hero.transform.position + Vector3.up * 0.3f : Vector3.zero, "hit"); run.Save(); } }
+                int rcost = Items.RerollCost(it);
+                bool canRe = it.ax.Count > 0 && run.shards >= rcost;
+                if (Button(R1, it.ax.Count == 0 ? "No extras" : "Reroll  " + rcost + " shards", Btn.Normal, canRe, 2.6f)) { if (run.Reroll(it, rerollSel)) { sfx.Play("magic"); run.Save(); } }
+                bool room = run.bag.Count < run.PackSize;
+                if (Button(L2, "Unequip", Btn.Normal, room, 3f)) { run.Unequip((EqSlot)gearPopSlot); RefreshHeroLook(); run.Save(); gearPopSlot = -1; }
+                if (Button(R2, "Close", Btn.Ghost)) gearPopSlot = -1;
             }
+        }
+
+        void Equipped()
+        {
+            sfx.Play("gear");
+            RefreshHeroLook();
+            run.Save();
+            gearPopPack = -1;
         }
 
         // ---------------------------------------------------------------- deck

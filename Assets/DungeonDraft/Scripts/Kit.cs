@@ -196,6 +196,9 @@ namespace DungeonDraft
             public float yaw;                 // corrects a model that faces the wrong way
             public string[] tintParts;        // only these meshes get the tint (cosmetic hero colours)
             public string personality;        // heroes: rogue, cleric, barbarian
+            public string[] hideLate;         // hidden after sizing (worn-gear parts like helmets, so the body size stays the same)
+            public string[] partsR, partsL;   // built-in weapon meshes in each hand
+            public Color glowR, glowL;        // rarity glow on the weapons
         }
 
         public static Rig Character(CharSpec s, Transform parent)
@@ -224,8 +227,8 @@ namespace DungeonDraft
                 if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
             }
 
-            AttachWeapon(model.transform, "handslot.r", s.weaponR, s.tex);
-            AttachWeapon(model.transform, "handslot.l", s.weaponL, s.tex);
+            var wr = AttachWeapon(model.transform, "handslot.r", s.weaponR, s.tex);
+            var wl = AttachWeapon(model.transform, "handslot.l", s.weaponL, s.tex);
 
             rig.anim = model.GetComponent<Animation>() ?? model.GetComponentInChildren<Animation>();
             ApplyKind(rig, s);
@@ -250,24 +253,29 @@ namespace DungeonDraft
                 model.transform.position += Vector3.up * (holder.transform.position.y - b.min.y);
             }
 
+            if (s.hideLate != null)
+                foreach (var n in s.hideLate) { var t = Find(model.transform, n); if (t != null) t.gameObject.SetActive(false); }
+
             foreach (var r in model.GetComponentsInChildren<Renderer>()) rig.rends.Add(r);
             var mpb = new MaterialPropertyBlock();
             foreach (var r in rig.rends)
             {
                 r.GetPropertyBlock(mpb);
                 mpb.SetColor("_Rim", s.rim);
-                mpb.SetColor("_Emit", s.emit);
+                bool right = (wr != null && r.transform.IsChildOf(wr.transform)) || (s.partsR != null && System.Array.IndexOf(s.partsR, r.name) >= 0);
+                bool left = (wl != null && r.transform.IsChildOf(wl.transform)) || (s.partsL != null && System.Array.IndexOf(s.partsL, r.name) >= 0);
+                mpb.SetColor("_Emit", right && s.glowR.a > 0 ? s.glowR : left && s.glowL.a > 0 ? s.glowL : s.emit);
                 r.SetPropertyBlock(mpb);
             }
             return rig;
         }
 
-        static void AttachWeapon(Transform model, string slot, string path, string texPath)
+        static GameObject AttachWeapon(Transform model, string slot, string path, string texPath)
         {
-            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path)) return null;
             var hand = Find(model, slot);
             var w = Spawn(path);
-            if (hand == null || w == null) { if (w != null) Object.Destroy(w); return; }
+            if (hand == null || w == null) { if (w != null) Object.Destroy(w); return null; }
             var local = w.transform.localRotation;
             var scale = w.transform.localScale;
             w.transform.SetParent(hand, false);
@@ -276,6 +284,7 @@ namespace DungeonDraft
             w.transform.localScale = scale;
             var m = Mat(texPath);
             foreach (var r in w.GetComponentsInChildren<Renderer>()) r.sharedMaterial = m;
+            return w;
         }
 
         static void ApplyKind(Rig r, CharSpec s)
@@ -316,6 +325,46 @@ namespace DungeonDraft
         }
 
         // ---------------------------------------------------------------- who is who
+        static Color Glow(Item it)
+        {
+            if (it == null || it.r < 2) return Color.clear;
+            var c = Items.RarityColor(it.R);
+            return new Color(c.r, c.g, c.b, it.r >= 3 ? 0.45f : 0.25f);
+        }
+
+        /// <summary>The hero model wearing the run's gear: weapons in hand, helmet only with a head item, weapon glow by rarity.</summary>
+        public static CharSpec Hero(HeroDef h, CosmeticDef look, RunState run)
+        {
+            var s = Hero(h, look);
+            if (run == null) return s;
+            var late = new List<string>();
+            var main = run.Worn(EqSlot.Main); var off = run.Worn(EqSlot.Off); var head = run.Worn(EqSlot.Head);
+            switch (h.id)
+            {
+                case "rogue":
+                    if (main == null) late.Add("Knife");
+                    if (off == null) late.Add("Knife_Offhand");
+                    s.partsR = new[] { "Knife" }; s.partsL = new[] { "Knife_Offhand" };
+                    s.glowR = Glow(main); s.glowL = Glow(off);
+                    break;
+                case "barbarian":
+                    if (main == null || main.B.icon == "sword2") late.Add("2H_Axe");
+                    if (main != null && main.B.icon == "sword2") s.weaponR = "KK/Weapons/sword_2handed";
+                    if (head == null) late.Add("Barbarian_Hat");
+                    s.partsR = new[] { "2H_Axe" };
+                    s.glowR = Glow(main);
+                    break;
+                case "cleric":
+                    if (off != null) s.weaponR = "KK/Weapons/wand";
+                    if (main != null) s.weaponL = "KK/Weapons/spellbook_open";
+                    if (head == null) late.Add("Knight_Helmet");
+                    s.glowR = Glow(off); s.glowL = Glow(main);
+                    break;
+            }
+            s.hideLate = late.ToArray();
+            return s;
+        }
+
         public static CharSpec Hero(HeroDef h, CosmeticDef look)
         {
             var s = new CharSpec { kind = "kk", height = 0.5f, rim = new Color(1f, 0.85f, 0.6f, 0.45f) };
@@ -323,7 +372,7 @@ namespace DungeonDraft
             {
                 case "cleric":
                     s.path = "KK/Chars/Knight"; s.tex = "KK/Tex/knight_texture";
-                    s.hide = new[] { "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword" };
+                    s.hide = new[] { "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword", "Round_Shield" };
                     s.tintParts = new[] { "Knight_Cape" };
                     break;
                 case "barbarian":
