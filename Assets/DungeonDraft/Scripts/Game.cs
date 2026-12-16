@@ -567,9 +567,25 @@ namespace DungeonDraft
                         foeNames.Add(e.names[i]);
                     }
                     if (foes.Count > 0) hero.Face(foes[0].transform.position - hero.transform.position);
-                    if (coop && foes.Count > 0) foreach (var pa in party) if (pa != null && !pa.Dead) pa.Face(foes[0].transform.position - pa.transform.position);
+                    if (coop && foes.Count > 0)
+                    {
+                        // the party lines up facing the monsters: a row across the way to them
+                        Vector3 fc = Vector3.zero; foreach (var f in foes) fc += f.transform.localPosition; fc /= foes.Count;
+                        Vector3 pc = Vector3.zero; int pn = 0;
+                        foreach (var pa in party) if (pa != null && !pa.Dead && pa.gameObject.activeSelf) { pc += pa.transform.localPosition; pn++; }
+                        if (pn > 0) pc /= pn;
+                        var axis = fc - pc; axis.y = 0;
+                        if (axis.sqrMagnitude < 0.0001f) axis = Vector3.forward;
+                        var spot = fc - axis.normalized * 0.42f; spot.y = pc.y;
+                        for (int k = 0; k < party.Count; k++)
+                        {
+                            var pa = party[k];
+                            if (pa == null || pa.Dead || !pa.gameObject.activeSelf) continue;
+                            pa.MoveTo(spot + Formation(k, axis), 0.3f);
+                            pa.Face(fc - (spot + Formation(k, axis)));
+                        }
+                    }
                     bool boss = e.cell == GameInfo.Exit && board.boss != null;
-                    dio.fightParty = coop ? party : null;
                     if (!skipping) dio.FightFocus(foes, boss);
                     float extra = skipping ? 0f : HeroBeforeFight(hero, boss);
                     if (boss)

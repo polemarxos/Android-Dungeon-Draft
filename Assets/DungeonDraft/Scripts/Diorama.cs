@@ -835,6 +835,13 @@ namespace DungeonDraft
             else
             {
                 var h = hero.transform.position;
+                if (fightParty != null && fightParty.Count > 1)
+                {
+                    // co-op: follow the middle of the living party, so everyone stays in the shot
+                    Vector3 ps = Vector3.zero; int pn = 0;
+                    foreach (var a in fightParty) if (a != null && a.gameObject.activeSelf && !a.Dead) { ps += a.transform.position; pn++; }
+                    if (pn > 1) h = ps / pn;
+                }
                 var mv = h - lastHeroPos; mv.y = 0;
                 lastHeroPos = h;
                 if (mv.sqrMagnitude > 0.000004f)

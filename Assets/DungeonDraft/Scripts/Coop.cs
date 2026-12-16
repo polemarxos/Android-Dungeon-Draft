@@ -349,7 +349,8 @@ namespace DungeonDraft
             }
             if (dio.hero != null) { dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + Formation(me) + new Vector3(0, 0.02f, -0.12f)); dio.hero.Face(Vector3.forward); }
             // keep the ghost route preview clear of the others
-            foreach (var a in party) if (a != null) a.baseScale = cst.players.Count >= 3 ? 0.9f : 1f;
+            foreach (var a in party) if (a != null) a.baseScale = cst.players.Count >= 3 ? 0.85f : 0.92f;
+            dio.fightParty = party;
             foreach (var a in party) if (a != null && a != dio.hero) a.Face(Vector3.forward);
         }
 
@@ -365,10 +366,10 @@ namespace DungeonDraft
             if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
             dir.Normalize();
             var side = new Vector3(dir.z, 0f, -dir.x);
-            const float gap = 0.27f;
+            const float gap = 0.36f;
             // centre the row: 2 heroes at ±half a gap, 3 at -gap, 0, +gap
             int row = Mathf.Min(n, 3);
-            if (slot >= 3) return -dir * 0.26f;
+            if (slot >= 3) return -dir * 0.32f;
             float x = (slot - (row - 1) * 0.5f) * gap;
             return side * x;
         }
