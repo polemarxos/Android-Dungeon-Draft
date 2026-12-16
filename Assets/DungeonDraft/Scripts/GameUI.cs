@@ -558,7 +558,9 @@ namespace DungeonDraft
             float yDetail = yHand - 15.5f * U;
 
             // detail / hint strip
-            Rect det = new Rect(X0 + 2f * U, yDetail, CW - 4f * U, 14f * U);
+            string heldLine = !TutGuided && sel >= 0 && sel < run.hand.Count ? HeldComboLine() : null;
+            if (heldLine != null) yDetail -= 4f * U;           // room for the "pairs with ..." line
+            Rect det = new Rect(X0 + 2f * U, yDetail, CW - 4f * U, heldLine != null ? 18f * U : 14f * U);
             Panel(det, 0.95f);
             if (TutGuided || (Tut && run.tutStep >= TutCard.Length))
             {
@@ -573,9 +575,9 @@ namespace DungeonDraft
                 var tc = Db.TypeColor(c.type);
                 Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 4.5f * U), c.name + "   ·   " + Db.TypeName(c.type) + (c.cost > 0 ? "   ·   Danger " + c.cost : ""), 3f, new Color(tc.r * 0.5f + 0.5f, tc.g * 0.5f + 0.5f, tc.b * 0.5f + 0.5f), TextAnchor.MiddleLeft, fBold, false);
                 Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 4.5f * U), c.text, 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
-                string held = HeldComboLine();
+                string held = heldLine;
                 string help = held ?? Board.ComboHelp(c);
-                if (help != null) Txt(new Rect(det.x + 2.5f * U, det.y + 9.4f * U, det.width - 5f * U, 4.2f * U), help, 2.45f, held != null ? Pal.H("FFD36A") : Pal.H("8FD0FF"), TextAnchor.UpperLeft, fBold, false);
+                if (help != null) Txt(new Rect(det.x + 2.5f * U, det.y + (held != null ? 12.6f : 9.4f) * U, det.width - 5f * U, 5f * U), help, 2.45f, held != null ? Pal.H("FFD36A") : Pal.H("8FD0FF"), TextAnchor.UpperLeft, fBold, false);
             }
             else
             {

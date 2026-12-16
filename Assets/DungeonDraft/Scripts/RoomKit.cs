@@ -164,7 +164,7 @@ namespace DungeonDraft
                     for (int k = 0; k < 3; k++)
                         Art.Crystal(mb, new Vector3(cx + R(-0.05f, 0.05f), 0.01f, R(0.28f, 0.4f)), R(0.035f, 0.07f), R(0, 360), Pal.Glow(rnd.Next(4) == 0 ? "C8F0FF" : "7FD0FF", 0.25f));
                 }
-                for (int k = 0; k < 3; k++) mb.Disc(new Vector3(R(-0.38f, 0.38f), 0.011f + k * 0.001f, R(-0.38f, 0.38f)), R(0.05f, 0.1f), 9, Pal.H("D8E8F4"));
+                for (int k = 0; k < 2; k++) mb.Disc(new Vector3(R(-0.38f, 0.38f), 0.011f + k * 0.001f, R(0.15f, 0.38f)), R(0.04f, 0.07f), 9, Pal.H("9FB4C8"));
             }
         }
 

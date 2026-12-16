@@ -730,6 +730,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- cinematic camera (walk phase)
         public enum CamMode { Board, Follow, Fight, Intro }
         Actor introTarget;
+        float fightTall;
         float introT;
 
         /// <summary>Boss intro: a slow swoop up to the boss's face before the fight view.</summary>
@@ -773,6 +774,8 @@ namespace DungeonDraft
             foreach (var f in foes) if (f != null) { c += f.transform.position; n++; }
             if (n == 0) return;
             c /= n;
+            fightTall = 0f;
+            foreach (var f in foes) if (f != null && f.rig != null) fightTall = Mathf.Max(fightTall, f.rig.height * f.baseScale);
             var h = hero.transform.position;
             fightMid = (h + c) * 0.5f;
             fightAxis = c - h; fightAxis.y = 0;
@@ -842,17 +845,19 @@ namespace DungeonDraft
                     if (face.sqrMagnitude < 0.01f) face = Vector3.back;
                     face.Normalize();
                     float ik = Mathf.Clamp01(1f - introT / 2f);       // eases in over the intro
-                    wantPos = bp + face * (1.0f + hgt * 0.9f - ik * 0.25f) + Vector3.up * (hgt * 0.75f);
-                    wantRot = Quaternion.LookRotation(bp + Vector3.up * hgt * 0.7f - wantPos);
-                    wantFov = 38f - ik * 4f;
+                    var sideI = Vector3.Cross(Vector3.up, face);        // off to one side so the hero doesn't block the boss
+                    wantPos = bp + face * (1.3f + hgt * 1.4f - ik * 0.3f) + sideI * (0.9f + hgt * 0.6f) + Vector3.up * (hgt * 1.25f + 0.3f);
+                    wantRot = Quaternion.LookRotation(bp + Vector3.up * hgt * 0.6f - wantPos);
+                    wantFov = 40f - ik * 4f;
                 }
                 else if (camMode == CamMode.Fight)
                 {
                     var side = Vector3.Cross(Vector3.up, fightAxis) * fightSide;
-                    float d = 2.2f + fightBoss * 0.6f - punch * 0.5f;
+                    float tall = Mathf.Max(0f, fightTall - 0.55f);   // big foes (act bosses) pull the camera back and up
+                    float d = 2.2f + fightBoss * 0.6f + tall * 2.2f - punch * 0.5f;
                     // high three-quarter view: from the side and behind the hero, looking down so nobody blocks the shot
-                    wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.9f + fightBoss * 0.4f);
-                    var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f);
+                    wantPos = fightMid + (side * 0.8f - fightAxis * 0.6f).normalized * d + Vector3.up * (1.9f + fightBoss * 0.4f + tall * 1.6f);
+                    var look = fightMid + Vector3.up * (0.2f + fightBoss * 0.12f + tall * 0.35f);
                     wantRot = Quaternion.LookRotation(look - wantPos);
                     wantFov = 42f - punch * 7f;
                 }

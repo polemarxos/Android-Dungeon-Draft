@@ -471,10 +471,10 @@ namespace DungeonDraft
                 case 23: return Q("Demon", "big", 0.58f, new Color(1f, 0.45f, 0.25f, 0.5f), new Color(0.3f, 0.05f, 0f, 0.3f), "Weapon");
                 case 27: return new CharSpec { path = "KK/Chars/Skeleton_Warrior", tex = SkeletonTex, kind = "kks", height = 0.5f, weaponR = "KK/Weapons/Skeleton_Blade", weaponL = "KK/Weapons/Skeleton_Shield_Small_A", tint = Pal.H("B8E0FF"), rim = new Color(0.5f, 0.85f, 1f, 0.6f) };
                 // ---- act bosses ----
-                case 24: return Q("BlueDemon", "big", 0.92f, new Color(0.4f, 0.6f, 1f, 0.7f), new Color(0.05f, 0.1f, 0.35f, 0.35f), "Weapon");
-                case 25: return Q("MushroomKing", "big", 0.9f, new Color(1f, 0.55f, 0.5f, 0.6f), default, "Weapon");
-                case 26: return Q("Dragon_Evolved", "fly", 1.0f, new Color(1f, 0.4f, 0.2f, 0.7f), new Color(0.35f, 0.05f, 0f, 0.3f));
-                case 28: return Q("Yeti", "big", 0.95f, new Color(0.6f, 0.85f, 1f, 0.75f), new Color(0.1f, 0.2f, 0.35f, 0.35f));
+                case 24: return Q("BlueDemon", "big", 0.8f, new Color(0.4f, 0.6f, 1f, 0.7f), new Color(0.05f, 0.1f, 0.35f, 0.35f), "Weapon");
+                case 25: return Q("MushroomKing", "big", 0.8f, new Color(1f, 0.55f, 0.5f, 0.6f), default, "Weapon");
+                case 26: return Q("Dragon_Evolved", "fly", 0.86f, new Color(1f, 0.4f, 0.2f, 0.7f), new Color(0.35f, 0.05f, 0f, 0.3f));
+                case 28: return Q("Yeti", "big", 0.82f, new Color(0.6f, 0.85f, 1f, 0.75f), new Color(0.1f, 0.2f, 0.35f, 0.35f));
                 // ---- evolved forms (elites) ----
                 case 31: return Q("Armabee_Evolved", "fly", 0.46f, new Color(1f, 0.3f, 0.2f, 0.6f));
                 case 32: return Q("Mushnub_Evolved", "blob", 0.4f, new Color(1f, 0.3f, 0.2f, 0.6f));
