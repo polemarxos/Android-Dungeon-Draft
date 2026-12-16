@@ -348,14 +348,32 @@ namespace DungeonDraft
                 partyMax.Add(p.max);
             }
             if (dio.hero != null) { dio.hero.Place(Diorama.Cell(GameInfo.Entrance) + Formation(me) + new Vector3(0, 0.02f, -0.12f)); dio.hero.Face(Vector3.forward); }
+            // keep the ghost route preview clear of the others
+            foreach (var a in party) if (a != null) a.baseScale = cst.players.Count >= 3 ? 0.9f : 1f;
             foreach (var a in party) if (a != null && a != dio.hero) a.Face(Vector3.forward);
         }
 
-        static Vector3 Formation(int slot)
+        /// <summary>
+        /// Where each hero of the party stands, a full body apart: a row across the way the party is walking
+        /// (left, centre, right), the fourth hero one step behind. dir = walking direction.
+        /// </summary>
+        Vector3 Formation(int slot, Vector3 dir)
         {
-            switch (slot) { case 1: return new Vector3(-0.15f, 0, -0.1f); case 2: return new Vector3(0.15f, 0, -0.1f); case 3: return new Vector3(0f, 0, -0.2f); }
-            return Vector3.zero;
+            int n = cst != null ? cst.players.Count : 1;
+            if (n <= 1) return Vector3.zero;
+            dir.y = 0;
+            if (dir.sqrMagnitude < 0.0001f) dir = Vector3.forward;
+            dir.Normalize();
+            var side = new Vector3(dir.z, 0f, -dir.x);
+            const float gap = 0.27f;
+            // centre the row: 2 heroes at ±half a gap, 3 at -gap, 0, +gap
+            int row = Mathf.Min(n, 3);
+            if (slot >= 3) return -dir * 0.26f;
+            float x = (slot - (row - 1) * 0.5f) * gap;
+            return side * x;
         }
+
+        Vector3 Formation(int slot) => Formation(slot, Vector3.forward);
 
         Actor PartyActor(int idx) => coop && idx >= 0 && idx < party.Count && party[idx] != null ? party[idx] : dio.hero;
 

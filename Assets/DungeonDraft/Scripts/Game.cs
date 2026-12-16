@@ -518,7 +518,7 @@ namespace DungeonDraft
                     if (coop)
                     {
                         for (int k = 0; k < party.Count; k++)
-                            if (party[k] != null && party[k].gameObject.activeSelf && !party[k].Dead) party[k].MoveTo(HeroSpot(e.cell, prevCell) + Formation(k), 0.34f);
+                            if (party[k] != null && party[k].gameObject.activeSelf && !party[k].Dead) party[k].MoveTo(HeroSpot(e.cell, prevCell) + Formation(k, Diorama.Cell(e.cell) - Diorama.Cell(prevCell)), 0.34f);
                     }
                     else hero.MoveTo(HeroSpot(e.cell, prevCell), 0.34f);
                     // monsters in the room the hero walks into notice them
@@ -790,7 +790,8 @@ namespace DungeonDraft
                     return 0.55f + rx;
                 }
                 case EvKind.Exit:
-                    hero.MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f), 0.5f);
+                    if (coop) { for (int k = 0; k < party.Count; k++) if (party[k] != null && !party[k].Dead) party[k].MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f) + Formation(k), 0.5f); }
+                    else hero.MoveTo(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.02f, 0.32f), 0.5f);
                     sfx.Play("door");
                     Fx.Burst(Diorama.Cell(GameInfo.Exit) + new Vector3(0, 0.3f, 0.35f), "magic");
                     return 0.9f;
