@@ -39,6 +39,8 @@ namespace DungeonDraft
         // build
         int sel = -1;
         int pressIdx = -1;
+        Vector2Int? roomInfo;               // a placed room whose info panel is open
+        Vector2Int? shownRoomInfo;
         Vector2 pressPos;
         bool dragging;
         List<Vector2Int> route;
@@ -176,6 +178,7 @@ namespace DungeonDraft
 
         void BeginFloor(bool redraw)
         {
+            roomInfo = null;
             board = new Board { boss = run.BossId };
             Diorama.CurrentRun = run;
             dio.SetAct(run.Act);
@@ -259,6 +262,7 @@ namespace DungeonDraft
             }
             board.Place(cell, run.hand[handIdx]);
             run.hand.RemoveAt(handIdx);
+            roomInfo = null;
             SyncPlacements();
             sel = -1;
             sfx.Play("place");
@@ -378,6 +382,13 @@ namespace DungeonDraft
         void Update()
         {
             TickHitStop();
+            ZoomUpdate();
+            if (scr != Scr.Build) roomInfo = null;
+            if (roomInfo != shownRoomInfo && !dragging)
+            {
+                shownRoomInfo = roomInfo;
+                dio.SetPulse(roomInfo, new Color(0.55f, 0.85f, 1f, 0.85f));
+            }
             CoopUpdate();
             VoiceUpdate();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
@@ -431,7 +442,7 @@ namespace DungeonDraft
             {
                 if (Input.GetMouseButton(0))
                 {
-                    if (!dragging && (gui - pressPos).magnitude > U * 3f) { dragging = true; sel = pressIdx; sfx.Play("card", 0.6f); }
+                    if (!dragging && zoomCard == null && (gui - pressPos).magnitude > U * 3f) { dragging = true; sel = pressIdx; sfx.Play("card", 0.6f); }
                     if (dragging)
                     {
                         hoverCell = dio.ScreenToCell(mouse, out var c) ? c : (Vector2Int?)null;
@@ -445,8 +456,9 @@ namespace DungeonDraft
                         if (hoverCell != null && board.CanPlace(hoverCell.Value)) PlaceCard(pressIdx, hoverCell.Value);
                         else sel = pressIdx;
                     }
-                    else
+                    else if (!zoomUsed)
                     {
+                        roomInfo = null;
                         sel = sel == pressIdx ? -1 : pressIdx;
                         sfx.Play("card", 0.6f);
                     }
@@ -469,7 +481,8 @@ namespace DungeonDraft
                     else if (board.Placed(cell)) { sel = -1; }
                     else PlaceCard(sel, cell); // shows why it can't go there
                 }
-                else if (board.Placed(cell) && !coop) TakeBack(cell);
+                else if (board.Placed(cell)) { roomInfo = roomInfo == cell ? (Vector2Int?)null : cell; sfx.Play("card", 0.5f, 1.2f); }
+                else roomInfo = null;
             }
         }
 

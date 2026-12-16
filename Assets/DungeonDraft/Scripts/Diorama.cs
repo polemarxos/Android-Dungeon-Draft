@@ -372,6 +372,65 @@ namespace DungeonDraft
             if (pRig.Has(pRig.idle)) pRig.Play(pRig.idle);
         }
 
+        // ---------------------------------------------------------------- hero gallery (hero select)
+        Transform gRoot;
+        readonly Dictionary<string, (Rig rig, Camera cam, RenderTexture rt)> gallery = new Dictionary<string, (Rig, Camera, RenderTexture)>();
+        int gWanted = -10;
+        float gYaw = 200f;
+
+        /// <summary>A small turning 3D portrait of a hero for the hero select screen (one camera each, only while shown).</summary>
+        public Texture HeroShot(HeroDef h, CosmeticDef look)
+        {
+            if (!Kit.Ready) return null;
+            gWanted = Time.frameCount;
+            if (gallery.TryGetValue(h.id, out var g)) return g.rt;
+            if (gRoot == null) { gRoot = new GameObject("Hero gallery").transform; gRoot.position = new Vector3(0, -90f, 0); }
+            int i = gallery.Count;
+            var holder = new GameObject("g " + h.id).transform;
+            holder.SetParent(gRoot, false);
+            holder.localPosition = new Vector3(i * 4f, 0, 0);
+            var rig = Kit.Character(Kit.Hero(h, look != null && look.hero == h.id ? look : null, null), holder);
+            if (rig == null) return null;
+            Kit.SetLayer(holder.gameObject, PortraitLayer);
+            foreach (var r in rig.rends) if (r != null) r.shadowCastingMode = ShadowCastingMode.Off;
+            if (rig.Has(rig.idle)) rig.Play(rig.idle);
+            var cgo = new GameObject("cam");
+            cgo.transform.SetParent(holder, false);
+            var cam2 = cgo.AddComponent<Camera>();
+            cam2.cullingMask = 1 << PortraitLayer;
+            cam2.clearFlags = CameraClearFlags.SolidColor;
+            cam2.backgroundColor = new Color(0, 0, 0, 0);
+            cam2.fieldOfView = 24f;
+            cam2.nearClipPlane = 0.05f; cam2.farClipPlane = 3f;
+            cam2.transform.localPosition = new Vector3(0, 0.3f, -1.3f);
+            cam2.transform.localRotation = Quaternion.Euler(5f, 0, 0);
+            var rt = new RenderTexture(220, 260, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "hero " + h.id };
+            cam2.targetTexture = rt;
+            cam2.enabled = false;
+            if (gallery.Count == 0)
+                foreach (var (dir, col, inten) in new[] { (new Vector3(40, 150, 0), new Color(1f, 0.9f, 0.78f), 1.3f), (new Vector3(20, -40, 0), new Color(0.55f, 0.6f, 1f), 0.6f), (new Vector3(-10, 0, 0), new Color(1f, 0.7f, 0.45f), 0.6f) })
+                {
+                    var lg = new GameObject("gallery light");
+                    lg.transform.SetParent(gRoot, false);
+                    lg.transform.localRotation = Quaternion.Euler(dir);
+                    var l = lg.AddComponent<Light>();
+                    l.type = LightType.Directional; l.color = col; l.intensity = inten; l.cullingMask = 1 << PortraitLayer; l.shadows = LightShadows.None;
+                }
+            gallery[h.id] = (rig, cam2, rt);
+            return rt;
+        }
+
+        void UpdateGallery()
+        {
+            bool on = Time.frameCount - gWanted <= 2;
+            gYaw += Time.unscaledDeltaTime * 25f;
+            foreach (var g in gallery.Values)
+            {
+                if (g.cam != null) g.cam.enabled = on;
+                if (on && g.rig != null && g.rig.root != null) g.rig.root.transform.localRotation = Quaternion.Euler(0, gYaw, 0);
+            }
+        }
+
         /// <summary>The portrait texture; call every frame it's on screen (the camera only renders while it's shown).</summary>
         public Texture Portrait() { pWanted = Time.frameCount; return pRT; }
 
@@ -937,6 +996,7 @@ namespace DungeonDraft
         {
             UpdateCamera(Mathf.Min(Time.deltaTime, 0.1f));
             UpdatePortrait();
+            UpdateGallery();
             if (shake > 0f)
             {
                 shake = Mathf.Max(0f, shake - Time.deltaTime * 2.5f);
@@ -1520,9 +1580,9 @@ namespace DungeonDraft
             ac.enabled = false;
             ac.cullingMask = 1 << layer;
             ac.clearFlags = CameraClearFlags.SolidColor;
-            ac.backgroundColor = Pal.H("17131D");
+            ac.backgroundColor = Pal.H("231B2C");
             ac.orthographic = true;
-            ac.orthographicSize = 0.45f;
+            ac.orthographicSize = 0.39f;               // closer: the room fills the picture
             ac.nearClipPlane = 0.1f;
             ac.farClipPlane = 10f;
             ac.allowHDR = false;
@@ -1530,20 +1590,23 @@ namespace DungeonDraft
             acGo.transform.rotation = Quaternion.Euler(42f, -28f, 0f);
             var key = new GameObject("ArtKey").AddComponent<Light>();
             key.type = LightType.Directional;
-            key.intensity = 1.0f;
-            key.color = Pal.H("FFE2C0");
+            key.intensity = 1.35f;
+            key.color = Pal.H("FFE6C8");
             key.cullingMask = 1 << layer;
             key.shadows = LightShadows.None;
             key.transform.rotation = Quaternion.Euler(50f, -60f, 0f);
             var fill = new GameObject("ArtFill").AddComponent<Light>();
             fill.type = LightType.Directional;
-            fill.intensity = 0.3f;
+            fill.intensity = 0.5f;
             fill.color = Pal.H("8090FF");
             fill.cullingMask = 1 << layer;
             fill.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(30f, 120f, 0f);
             bool fog = RenderSettings.fog;
             RenderSettings.fog = false;
+            // brighter shadows for the small pictures (the dungeon's own ambient is very dark)
+            var amb = (RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor);
+            RenderSettings.ambientSkyColor = Pal.H("6A6290"); RenderSettings.ambientEquatorColor = Pal.H("4E4766"); RenderSettings.ambientGroundColor = Pal.H("2A2434");
 
             var ids = new List<string>();
             foreach (var c in Db.CardList) ids.Add(c.id);
@@ -1583,7 +1646,7 @@ namespace DungeonDraft
                         }
                     }
                     Kit.SetLayer(holder, layer);
-                    var rtk = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
+                    var rtk = new RenderTexture(320, 320, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "card " + id };
                     rtk.Create();
                     ac.targetTexture = rtk;
                     ac.Render();
@@ -1622,6 +1685,7 @@ namespace DungeonDraft
                 DestroyImmediate(used);
             }
             RenderSettings.fog = fog;
+            RenderSettings.ambientSkyColor = amb.Item1; RenderSettings.ambientEquatorColor = amb.Item2; RenderSettings.ambientGroundColor = amb.Item3;
             Destroy(rig);
             Destroy(key.gameObject);
             Destroy(fill.gameObject);

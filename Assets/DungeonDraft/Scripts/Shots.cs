@@ -373,6 +373,14 @@ namespace DungeonDraft
             Place("goblin_den", 1, 1);
             sel = -1;
             yield return Shot("hand_combos", 0.6f);
+            roomInfo = new Vector2Int(1, 1);
+            yield return Shot("room_info", 0.5f);
+            roomInfo = null;
+            zoomCard = "goblin_den";
+            yield return Shot("card_zoom", 0.4f);
+            zoomCard = "skeleton_crypt";
+            yield return Shot("card_zoom2", 0.3f);
+            zoomCard = null;
             // route preview: a loved side room gets a reason tag, an unloved one says "skips", the ghost walks it
             run.hand.AddRange(new[] { "coin_cache", "rat_nest", "campfire" });
             Place("campfire", 1, 2); Place("coin_cache", 1, 3); Place("rat_nest", 0, 2);

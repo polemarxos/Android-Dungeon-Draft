@@ -306,6 +306,7 @@ namespace DungeonDraft
 
         void CoopBeginFloor()
         {
+            roomInfo = null;
             coopMyFloor = cst.floor;
             coopBoardFloor = cst.floor;
             coopPlacedCount = 0;
@@ -477,6 +478,7 @@ namespace DungeonDraft
         /// <summary>A new half-round: the builder lays out the walker's floor with the walker's cards.</summary>
         void DuelBeginHalf()
         {
+            roomInfo = null;
             duelBuildHalf = cst.half;
             coopWaiting = false;
             var w = cst.players[cst.walker];
