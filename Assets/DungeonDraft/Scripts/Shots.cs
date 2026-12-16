@@ -355,6 +355,20 @@ namespace DungeonDraft
             yield return Shot("sanctum_feats");
             unlockTab = 0;
 
+            // combo badges on the hand
+            run = RunState.New(Db.Hero("rogue"), meta, 77);
+            run.floor = 2;
+            BeginFloor(true);
+            run.hand.Clear();
+            run.hand.AddRange(new[] { "goblin_den", "goblin_den", "skeleton_crypt", "library", "campfire", "gem_vein" });
+            Place("goblin_den", 1, 1);
+            sel = -1;
+            yield return Shot("hand_combos", 0.6f);
+            sel = run.hand.IndexOf("library");
+            RefreshHints();
+            yield return Shot("hand_combo_held", 0.6f);
+            sel = -1;
+
             // event rooms on an Act I floor
             run = RunState.New(Db.Hero("rogue"), meta, 2024);
             run.floor = 4;

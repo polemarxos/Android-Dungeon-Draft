@@ -454,6 +454,99 @@ namespace DungeonDraft
             }
         }
 
+        // ---------------------------------------------------------------- combo badges on hand cards
+        // Each card in hand shows, without being selected, whether it makes a combo on the board right now
+        // (coloured glow + "+Nest") or with another card in the hand (a pair marker). Holding a card lights up its partners.
+        string handComboKey;
+        readonly List<List<ComboKind>> handNow = new List<List<ComboKind>>();
+        readonly List<List<int>> handPartners = new List<List<int>>();
+
+        void RefreshHandCombos()
+        {
+            string key = string.Join(",", run.hand) + "|" + string.Join(",", run.placed) + "|" + board.Count;
+            if (key == handComboKey) return;
+            handComboKey = key;
+            handNow.Clear(); handPartners.Clear();
+            int n = run.hand.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var now = new List<ComboKind>();
+                for (int x = 0; x < GameInfo.GridW; x++)
+                    for (int y = 0; y < GameInfo.GridH; y++)
+                    {
+                        var p = new Vector2Int(x, y);
+                        if (!board.CanPlace(p)) continue;
+                        var b = board.Clone();
+                        b.Place(p, run.hand[i]);
+                        foreach (var c in b.Combos())
+                            if ((c.a == p || c.b == p) && !now.Contains(c.kind)) now.Add(c.kind);
+                    }
+                handNow.Add(now);
+                handPartners.Add(new List<int>());
+            }
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                {
+                    var b = new Board();
+                    b.Place(new Vector2Int(1, 2), run.hand[i]);
+                    b.Place(new Vector2Int(1, 3), run.hand[j]);
+                    bool pair = false;
+                    foreach (var c in b.Combos()) if (c.kind != ComboKind.Bonfire) pair = true;
+                    if (pair) { handPartners[i].Add(j); handPartners[j].Add(i); }
+                }
+        }
+
+        void DrawComboBadge(Rect card, int i, bool held)
+        {
+            if (i < 0 || i >= handNow.Count) return;
+            float k = card.width / (16f * U);
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4f + i);
+            bool partnerOfHeld = sel >= 0 && sel != i && sel < handPartners.Count && handPartners[sel].Contains(i);
+            var now = handNow[i];
+            if (now.Count > 0)
+            {
+                var col = Diorama.ComboColor(now[0]);
+                RRLine(card, new Color(col.r, col.g, col.b, 0.55f + 0.45f * pulse), U * (0.45f + 0.35f * pulse) * k, 1.6f * k);
+                string s = "+" + Combo.Short(now[0]) + (now.Count > 1 ? " +" + (now.Count - 1) : "");
+                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.21f, Mathf.Min(card.width - 1.2f * U * k, 11.5f * U * k), 3.6f * U * k);
+                RR(b, new Color(col.r * 0.3f, col.g * 0.3f, col.b * 0.3f, 0.95f), 1.6f * k);
+                RRLine(b, col, Mathf.Max(1f, U * 0.22f), 1.6f * k);
+                FitTxt(new Rect(b.x + 0.5f * U, b.y, b.width - 1f * U, b.height), s, 2.1f * k, Color.white, fBold);
+            }
+            else if (i < handPartners.Count && handPartners[i].Count > 0)
+            {
+                var col = partnerOfHeld ? new Color(1f, 0.85f, 0.35f) : new Color(0.85f, 0.85f, 0.95f);
+                float a = partnerOfHeld ? 0.6f + 0.4f * pulse : 0.35f;
+                RRLine(card, new Color(col.r, col.g, col.b, a), U * (partnerOfHeld ? 0.7f : 0.3f) * k, 1.6f * k);
+                Rect b = new Rect(card.x + 0.6f * U * k, card.y + card.height * 0.21f, Mathf.Min(card.width - 1.2f * U * k, 11.5f * U * k), 3.6f * U * k);
+                RR(b, new Color(0.08f, 0.07f, 0.1f, 0.92f), 1.6f * k);
+                RRLine(b, new Color(col.r, col.g, col.b, 0.8f), Mathf.Max(1f, U * 0.2f), 1.6f * k);
+                FitTxt(new Rect(b.x + 0.5f * U, b.y, b.width - 1f * U, b.height), partnerOfHeld ? "pairs with it" : "has a pair", 2.0f * k, col, fBold);
+            }
+            if (partnerOfHeld && now.Count > 0)
+                RRLine(card, new Color(1f, 0.85f, 0.35f, 0.6f + 0.4f * pulse), U * 0.7f * k, 1.6f * k);
+        }
+
+        /// <summary>One line for the info strip: what the held card would combo with, in plain words.</summary>
+        string HeldComboLine()
+        {
+            if (sel < 0 || sel >= handNow.Count) return null;
+            var parts = new List<string>();
+            if (handNow[sel].Count > 0)
+            {
+                var ks = new List<string>();
+                foreach (var kk in handNow[sel]) ks.Add("+" + Combo.Short(kk));
+                parts.Add("Combo on the glowing spots: " + string.Join(" ", ks));
+            }
+            if (handPartners[sel].Count > 0)
+            {
+                var names = new List<string>();
+                foreach (int j in handPartners[sel]) { var nm = Db.Cards[run.hand[j]].name; if (!names.Contains(nm)) names.Add(nm); }
+                parts.Add("Pairs with " + string.Join(", ", names) + " in your hand: place them side by side");
+            }
+            return parts.Count == 0 ? null : string.Join(".  ", parts) + ".";
+        }
+
         // ---------------------------------------------------------------- build
         readonly List<Rect> cardRects = new List<Rect>();
 
@@ -480,8 +573,9 @@ namespace DungeonDraft
                 var tc = Db.TypeColor(c.type);
                 Txt(new Rect(det.x + 2.5f * U, det.y + 0.8f * U, det.width - 5f * U, 4.5f * U), c.name + "   ·   " + Db.TypeName(c.type) + (c.cost > 0 ? "   ·   Danger " + c.cost : ""), 3f, new Color(tc.r * 0.5f + 0.5f, tc.g * 0.5f + 0.5f, tc.b * 0.5f + 0.5f), TextAnchor.MiddleLeft, fBold, false);
                 Txt(new Rect(det.x + 2.5f * U, det.y + 5f * U, det.width - 5f * U, 4.5f * U), c.text, 2.7f, Ink, TextAnchor.UpperLeft, fBody, false);
-                string help = Board.ComboHelp(c);
-                if (help != null) Txt(new Rect(det.x + 2.5f * U, det.y + 9.4f * U, det.width - 5f * U, 4.2f * U), help, 2.45f, Pal.H("8FD0FF"), TextAnchor.UpperLeft, fBold, false);
+                string held = HeldComboLine();
+                string help = held ?? Board.ComboHelp(c);
+                if (help != null) Txt(new Rect(det.x + 2.5f * U, det.y + 9.4f * U, det.width - 5f * U, 4.2f * U), help, 2.45f, held != null ? Pal.H("FFD36A") : Pal.H("8FD0FF"), TextAnchor.UpperLeft, fBold, false);
             }
             else
             {
@@ -489,6 +583,8 @@ namespace DungeonDraft
                 if (CursesLeft()) hint = "Curses in your hand must be placed before you can go.";
                 else if (!board.ReachesExit()) hint = "Tap a card, then a glowing spot (or drag it). Build a path of rooms from the entrance to the exit.";
                 else hint = "The gold arrows show where " + run.H.name.Split(' ')[1] + " will walk. Add rooms, tap a placed room to take it back, or press Go.";
+                bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
+                if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: tap one to see where.";
                 Txt(new Rect(det.x + 2.5f * U, det.y, det.width - 5f * U, det.height), hint, 2.7f, Dim, TextAnchor.MiddleLeft, fBody, false);
             }
 
@@ -516,10 +612,12 @@ namespace DungeonDraft
                 if (sel >= 0 && sel < n && cardRects[sel].Contains(ev.mousePosition) && pressIdx < 0) { pressIdx = sel; pressPos = ev.mousePosition; ev.Use(); }
             }
             int tutCard = TutGuided && sel < 0 ? run.hand.IndexOf(TutCard[run.tutStep]) : -1;
+            RefreshHandCombos();
             for (int i = 0; i < n; i++)
             {
                 if (i == sel) continue;
                 CardFace(cardRects[i], Db.Cards[run.hand[i]], false, dragging && i == pressIdx ? 0.3f : 1f);
+                if (!TutGuided && !(dragging && i == pressIdx)) DrawComboBadge(cardRects[i], i, false);
                 if (i == tutCard)
                 {
                     float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
@@ -535,6 +633,7 @@ namespace DungeonDraft
                     r = new Rect(m.x - cardW * 0.5f, m.y - handH * 0.8f, cardW, handH);
                 }
                 CardFace(r, Db.Cards[run.hand[sel]], true);
+                if (!TutGuided) DrawComboBadge(r, sel, true);
             }
             if (n == 0) Txt(new Rect(X0, yHand, CW, handH), "No cards left in your hand", 3f, Dim, TextAnchor.MiddleCenter, fBody, false);
 
