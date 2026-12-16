@@ -330,6 +330,7 @@ namespace DungeonDraft
         public void BuildPortrait(HeroDef h, CosmeticDef look, RunState run)
         {
             if (!Kit.Ready) return;
+            PortraitLights();
             if (pRoot == null)
             {
                 pRoot = new GameObject("Portrait").transform;
@@ -347,14 +348,6 @@ namespace DungeonDraft
                 pRT = new RenderTexture(320, 384, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "portrait" };
                 pCam.targetTexture = pRT;
                 pCam.enabled = false;
-                foreach (var (dir, col, inten) in new[] { (new Vector3(40, 150, 0), new Color(1f, 0.9f, 0.78f), 1.25f), (new Vector3(20, -40, 0), new Color(0.55f, 0.6f, 1f), 0.55f), (new Vector3(-10, 0, 0), new Color(1f, 0.7f, 0.45f), 0.6f) })
-                {
-                    var lg = new GameObject("portrait light");
-                    lg.transform.SetParent(pRoot, false);
-                    lg.transform.localRotation = Quaternion.Euler(dir);
-                    var l = lg.AddComponent<Light>();
-                    l.type = LightType.Directional; l.color = col; l.intensity = inten; l.cullingMask = 1 << PortraitLayer; l.shadows = LightShadows.None;
-                }
                 var disc = new MB();
                 disc.Disc(new Vector3(0, 0.002f, 0), 0.24f, 24, Pal.H("2A2430"));
                 disc.Disc(new Vector3(0, 0.004f, 0), 0.2f, 24, Pal.H("3A3242"));
@@ -372,6 +365,23 @@ namespace DungeonDraft
             if (pRig.Has(pRig.idle)) pRig.Play(pRig.idle);
         }
 
+        // One shared, soft light set for the camp portrait and the hero select models.
+        // (Directional lights light their layer everywhere, so two sets would add up and wash the models out.)
+        static Transform portraitLights;
+        static void PortraitLights()
+        {
+            if (portraitLights != null) return;
+            portraitLights = new GameObject("Portrait lights").transform;
+            foreach (var (dir, col, inten) in new[] { (new Vector3(40, 150, 0), new Color(1f, 0.88f, 0.74f), 0.95f), (new Vector3(20, -40, 0), new Color(0.5f, 0.55f, 0.95f), 0.32f), (new Vector3(-10, 0, 0), new Color(1f, 0.68f, 0.42f), 0.38f) })
+            {
+                var lg = new GameObject("portrait light");
+                lg.transform.SetParent(portraitLights, false);
+                lg.transform.localRotation = Quaternion.Euler(dir);
+                var l = lg.AddComponent<Light>();
+                l.type = LightType.Directional; l.color = col; l.intensity = inten; l.cullingMask = 1 << PortraitLayer; l.shadows = LightShadows.None;
+            }
+        }
+
         // ---------------------------------------------------------------- hero gallery (hero select)
         Transform gRoot;
         readonly Dictionary<string, (Rig rig, Camera cam, RenderTexture rt)> gallery = new Dictionary<string, (Rig, Camera, RenderTexture)>();
@@ -383,6 +393,7 @@ namespace DungeonDraft
         {
             if (!Kit.Ready) return null;
             gWanted = Time.frameCount;
+            PortraitLights();
             if (gallery.TryGetValue(h.id, out var g)) return g.rt;
             if (gRoot == null) { gRoot = new GameObject("Hero gallery").transform; gRoot.position = new Vector3(0, -90f, 0); }
             int i = gallery.Count;
@@ -407,15 +418,6 @@ namespace DungeonDraft
             var rt = new RenderTexture(220, 260, 16, RenderTextureFormat.ARGB32) { antiAliasing = 4, name = "hero " + h.id };
             cam2.targetTexture = rt;
             cam2.enabled = false;
-            if (gallery.Count == 0)
-                foreach (var (dir, col, inten) in new[] { (new Vector3(40, 150, 0), new Color(1f, 0.9f, 0.78f), 1.3f), (new Vector3(20, -40, 0), new Color(0.55f, 0.6f, 1f), 0.6f), (new Vector3(-10, 0, 0), new Color(1f, 0.7f, 0.45f), 0.6f) })
-                {
-                    var lg = new GameObject("gallery light");
-                    lg.transform.SetParent(gRoot, false);
-                    lg.transform.localRotation = Quaternion.Euler(dir);
-                    var l = lg.AddComponent<Light>();
-                    l.type = LightType.Directional; l.color = col; l.intensity = inten; l.cullingMask = 1 << PortraitLayer; l.shadows = LightShadows.None;
-                }
             gallery[h.id] = (rig, cam2, rt);
             return rt;
         }
@@ -579,7 +581,7 @@ namespace DungeonDraft
             moon.shadows = Fx.High ? LightShadows.Soft : LightShadows.Hard;
             moon.shadowStrength = 0.75f;
             moon.transform.rotation = Quaternion.Euler(58f, -35f, 0f);
-            moon.cullingMask = ~(1 << 30);
+            moon.cullingMask = ~((1 << 30) | (1 << PortraitLayer));
 
             envRoot = new GameObject("Env").transform;
             boardRoot = new GameObject("Board").transform;
@@ -756,7 +758,7 @@ namespace DungeonDraft
             l.range = range;
             l.intensity = intensity;
             l.shadows = LightShadows.None;
-            l.cullingMask = ~(1 << 30);
+            l.cullingMask = ~((1 << 30) | (1 << PortraitLayer));
             if (flicker) go.AddComponent<Flicker>().baseIntensity = intensity;
             return l;
         }
