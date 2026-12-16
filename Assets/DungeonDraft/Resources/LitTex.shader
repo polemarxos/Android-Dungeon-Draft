@@ -10,6 +10,7 @@ Shader "DungeonDraft/LitTex"
         _Rim ("Rim (rgb, a = strength)", Color) = (1,0.85,0.7,0)
         _Smooth ("Smoothness", Range(0,1)) = 0.2
         _Wet ("Wet stone (floors: grime, puddles, bumps)", Range(0,1)) = 0
+        _Desat ("Bleach (towards white before the tint)", Range(0,1)) = 0
     }
     SubShader
     {
@@ -22,7 +23,7 @@ Shader "DungeonDraft/LitTex"
 
         sampler2D _MainTex, _DDNoise;
         fixed4 _Tint, _Flash, _Emit, _Rim;
-        half _Smooth, _Wet;
+        half _Smooth, _Wet, _Desat;
 
         struct Input
         {
@@ -35,7 +36,13 @@ Shader "DungeonDraft/LitTex"
 
         void surf (Input IN, inout SurfaceOutputStandard o)
         {
-            fixed3 c = tex2D(_MainTex, IN.uv_MainTex).rgb * _Tint.rgb;
+            fixed3 c = tex2D(_MainTex, IN.uv_MainTex).rgb;
+            if (_Desat > 0.001)
+            {
+                half l = dot(c, half3(0.3, 0.59, 0.11));
+                c = lerp(c, saturate(0.55 + l * 0.9).xxx, _Desat);
+            }
+            c *= _Tint.rgb;
             half smooth = _Smooth;
             if (_Wet > 0.001)
             {

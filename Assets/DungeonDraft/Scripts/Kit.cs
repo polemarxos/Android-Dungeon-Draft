@@ -199,6 +199,7 @@ namespace DungeonDraft
             public string[] hideLate;         // hidden after sizing (worn-gear parts like helmets, so the body size stays the same)
             public string[] partsR, partsL;   // built-in weapon meshes in each hand
             public Color glowR, glowL;        // rarity glow on the weapons
+            public float bleach;              // whitens the tinted parts (the Cleric's robes)
         }
 
         public static Rig Character(CharSpec s, Transform parent)
@@ -215,7 +216,8 @@ namespace DungeonDraft
                 foreach (var n in s.hide) { var t = Find(model.transform, n); if (t != null) t.gameObject.SetActive(false); }
 
             Material baseMat = Mat(s.tex, s.tintParts == null ? s.tint : (Color?)null);
-            Material partMat = s.tintParts != null ? Mat(s.tex, s.tint) : null;
+            Material partMat = s.tintParts != null ? Mat(s.tex + (s.bleach > 0 ? "#bleach" : ""), s.tint) : null;
+            if (partMat != null && s.bleach > 0) partMat.SetFloat("_Desat", s.bleach);
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
                 bool part = partMat != null && System.Array.IndexOf(s.tintParts, r.name) >= 0;
@@ -408,6 +410,7 @@ namespace DungeonDraft
                     s.hide = new[] { "Mage_Hat", "2H_Staff", "Spellbook" };
                     s.tintParts = new[] { "Mage_Body", "Mage_Cape", "Mage_ArmLeft", "Mage_ArmRight" };
                     s.tint = Pal.H("F4ECD8");
+                    s.bleach = 0.85f;
                     break;
                 case "wizard":
                     s.path = "KK/Chars/Mage"; s.tex = "KK/Tex/mage_texture"; s.attack = "Spellcast_Shoot";
