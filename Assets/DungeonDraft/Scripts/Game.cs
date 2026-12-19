@@ -442,6 +442,7 @@ namespace DungeonDraft
 
         void BuildInput()
         {
+            if (dragShotPos != null) return;   // the tour is staging a drag for a screenshot
             if (OverlayOpen) { pressIdx = -1; dragging = false; return; }
             Vector2 mouse = Input.mousePosition;
             Vector2 gui = new Vector2(mouse.x, Screen.height - mouse.y);
