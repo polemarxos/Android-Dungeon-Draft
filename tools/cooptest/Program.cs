@@ -72,7 +72,8 @@ static class Program
         if (!sawOpen) Err("lobby never saw the open room");
         if (away && host.st.players.Any(p => p.gone)) Err("the player who went away was dropped");
         if (away && host.st.floor < 4 && host.st.phase != 4) Err("the game didn't go on after the player came back");
-        Console.WriteLine("swaps " + string.Join("/", bots.Select(b => b.swaps)) + ", refused-swap checks " + bots.Sum(b => b.badSwapsTried));
+        Console.WriteLine("swaps " + string.Join("/", bots.Select(b => b.swaps)) + ", take-backs " + string.Join("/", bots.Select(b => b.takes)) + ", refused-swap checks " + bots.Sum(b => b.badSwapsTried));
+        if (bots.Sum(b => b.takes) == 0) Err("no room was taken back");
         if (bots.Sum(b => b.swaps) == 0) Err("no room was swapped");
         foreach (var b in bots) { if (b.walks == 0) Err(b.name + " saw no walk"); if (b.errors.Count > 0) { errors += b.errors.Count; foreach (var e in b.errors) Console.WriteLine(b.name + ": " + e); } }
         int expectedWalks = bots.Min(b => b.walks);
@@ -218,6 +219,12 @@ static class Program
                 }
                 else if (s.turn != me) { pending = null; swapOld = null; }
             }
+            // a confirmed take-back: the room is gone from the board and comes back to my hand
+            if (s.phase == 1 && run != null && takeCard != null)
+            {
+                if (!s.board.Any(c => c.x == takeCell.x && c.y == takeCell.y)) { run.hand.Add(takeCard); takes++; takeCard = null; }
+                else if (s.turn != me) takeCard = null;
+            }
             // confirmed placements leave my hand
             if (s.phase == 1 && run != null && pending != null && swapOld == null)
             {
@@ -236,8 +243,8 @@ static class Program
         }
 
         string pending; int placedCount; int boardFloor;
-        string swapOld; Vector2Int swapCell; public int swaps, badSwapsTried; int badSwapLeft; Vector2Int badCell; string badCard, badOld;
-        int handHalf = -1, runHalf = -1, campHalf = -1, duelSwapHalf = -1;
+        string swapOld; Vector2Int swapCell; string takeCard; Vector2Int takeCell; public int takes; public int swaps, badSwapsTried; int badSwapLeft; Vector2Int badCell; string badCard, badOld;
+        int handHalf = -1, runHalf = -1, campHalf = -1, duelSwapHalf = -1, duelTakeHalf = -1;
 
         void DuelState(CoopState s, int me)
         {
@@ -267,6 +274,12 @@ static class Program
                 lastAct = now;
                 var b = st.MakeBoard(null);
                 if (st.duelHand.Count == 0 || st.GridFull) { Send(new CoopUp { t = b.ReachesExit() ? "done" : "undo" }); return; }
+                // one take-back per build: the last room returns to the rival's hand
+                if (duelTakeHalf != st.half && st.board.Count >= 2)
+                {
+                    var lastC = st.board[st.board.Count - 1];
+                    if (b.CanRemove(new Vector2Int(lastC.x, lastC.y))) { duelTakeHalf = st.half; Send(new CoopUp { t = "take", x = lastC.x, y = lastC.y }); takes++; return; }
+                }
                 // one swap per build: a placed room for a card from the rival's hand
                 if (duelSwapHalf != st.half && st.board.Count >= 2 && st.duelHand.Count > 0)
                 {
@@ -340,8 +353,19 @@ static class Program
                 var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
                 bool curses = run.hand.Any(c => Db.Cards[c].type == CardType.Curse);
                 if (run.hand.Count == 0 || (b.ReachesExit() && !curses && rng.Next(3) == 0)) { Send(new CoopUp { t = "done" }); return; }
-                // now and then swap one of my own rooms for a hand card
+                // now and then take one of my own rooms back (only if the rest stays linked)
                 var minePlaced = st.board.Where(c => c.owner == me).ToList();
+                if (takeCard == null && minePlaced.Count > 0 && rng.Next(6) == 0)
+                {
+                    var tb = minePlaced[rng.Next(minePlaced.Count)];
+                    if (b.CanRemove(new Vector2Int(tb.x, tb.y)))
+                    {
+                        takeCard = tb.card; takeCell = new Vector2Int(tb.x, tb.y);
+                        Send(new CoopUp { t = "take", x = tb.x, y = tb.y });
+                        return;
+                    }
+                }
+                // now and then swap one of my own rooms for a hand card
                 if (minePlaced.Count > 0 && run.hand.Count > 0 && rng.Next(4) == 0)
                 {
                     var c0 = minePlaced[rng.Next(minePlaced.Count)];

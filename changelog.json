@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.7.1",
+    "date": "2026-12-19",
+    "changes": [
+      "Take rooms back by dragging: drag a placed room from the board down into your hand. The hand glows as the drop zone, and you're told if the room can't come back (for example when other rooms are linked through it).",
+      "In Play together you can drag back your own rooms on your turn; in a Duel the builder can drag back any room."
+    ]
+  },
+  {
     "version": "0.7.0",
     "date": "2026-12-19",
     "changes": [

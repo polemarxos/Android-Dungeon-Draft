@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("cooptest")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d690a5653d74c49a560134162959b60f110514a9")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+df224bba57448e0221f5984a121b07e3911ab9a2")]
 [assembly: System.Reflection.AssemblyProductAttribute("cooptest")]
 [assembly: System.Reflection.AssemblyTitleAttribute("cooptest")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -262,6 +262,27 @@ namespace DungeonDraft
         }
 
         /// <summary>The held card, big, with everything about it.</summary>
+        class RoomGhost { public string id; public Vector2 at; public bool ok, over; public string why; }
+        RoomGhost pendingRoomGhost;
+
+        /// <summary>The card of a placed room being dragged back to the hand, under the finger, with a short line about what happens.</summary>
+        void DrawRoomGhost()
+        {
+            var g = pendingRoomGhost;
+            if (g == null || !roomDragging || !Db.Cards.ContainsKey(g.id ?? "")) return;
+            float w = 17f * U, h = w * 1.45f;
+            Rect r = new Rect(g.at.x - w / 2f, g.at.y - h * 0.75f, w, h);
+            GUI.color = new Color(1f, 1f, 1f, g.ok ? 0.95f : 0.6f);
+            CardFace(r, Db.Cards[g.id], true);
+            GUI.color = Color.white;
+            string line = !g.ok ? (string.IsNullOrEmpty(g.why) ? "Can't take this back" : g.why) : g.over ? "Let go to take it back" : "Drop it in your hand to take it back";
+            Rect lr = new Rect(Mathf.Clamp(g.at.x - 27f * U, X0, X0 + CW - 54f * U), r.y - 7.5f * U, 54f * U, 6f * U);
+            Color edge = g.ok ? Pal.H("7FC4FF") : Pal.H("FF6A5C");
+            RR(lr, g.ok ? new Color(0.05f, 0.14f, 0.26f, 0.92f) : new Color(0.28f, 0.06f, 0.05f, 0.92f), 1.4f);
+            RRLine(lr, edge, Mathf.Max(1f, U * 0.3f), 1.4f);
+            FitTxt(lr, line, 2.8f, g.ok ? Pal.H("BFE2FF") : Pal.H("FFB0A6"), fBold);
+        }
+
         void DrawZoom()
         {
             if (zoomCard == null || !Db.Cards.TryGetValue(zoomCard, out var c)) return;
@@ -396,6 +417,7 @@ namespace DungeonDraft
             if (confirmQuit) DrawMenu();
             if (settings) DrawSettings();
             if (help) DrawHelp();
+            DrawRoomGhost();
             DrawZoom();
             if (toastT > 0f && !string.IsNullOrEmpty(toast))
             {
@@ -685,6 +707,7 @@ namespace DungeonDraft
             float handH = 27.5f * U, cardW = 16f * U;
             float yHand = yButtons - handH - 1.5f * U;
             float yDetail = yHand - 15.5f * U;
+            handZoneTop = yDetail;
 
             // detail / hint strip
             string heldLine = !TutGuided && sel >= 0 && sel < run.hand.Count ? HeldComboLine() : null;
@@ -731,7 +754,7 @@ namespace DungeonDraft
             {
                 string hint;
                 if (CursesLeft()) hint = "Curses in your hand must be placed before you can go.";
-                else if (!board.ReachesExit()) hint = "Drag a card onto a glowing spot. Build a path of rooms from the entrance to the exit. Drop a card on a placed room to swap them.";
+                else if (!board.ReachesExit()) hint = "Drag a card onto a glowing spot. Build a path of rooms from the entrance to the exit. Drop a card on a placed room to swap them, or drag a room back into your hand.";
                 else hint = "The ghost shows how " + run.H.name.Split(' ')[1] + " will walk. He only leaves the way out for rooms he loves. Tap a placed room for info, or press Go.";
                 bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
                 if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: drag one to see where.";
@@ -756,6 +779,21 @@ namespace DungeonDraft
                 float lift = i == sel ? (dragging ? 0f : 2.2f * U) : 0f;
                 cardRects.Add(new Rect(hx + step * i, yHand - lift, cardW, handH));
             }
+            // a placed room being dragged back: the hand glows as the drop zone, the room's card follows the finger
+            if (roomDragging && roomPress != null && board.Placed(roomPress.Value))
+            {
+                bool ok = CanTakeBack(roomPress.Value, out string why);
+                Vector2 fm = dragShotPos ?? Event.current.mousePosition;
+                bool over = fm.y >= handZoneTop;
+                Rect zone = new Rect(X0 + 1f * U, handZoneTop, CW - 2f * U, Screen.height - handZoneTop - 1f * U);
+                if (ok)
+                {
+                    RR(zone, new Color(0.3f, 0.6f, 1f, over ? 0.22f : 0.1f), 2f);
+                    RRLine(zone, new Color(0.5f, 0.8f, 1f, over ? 1f : 0.6f), Mathf.Max(1f, U * 0.35f), 2f);
+                }
+                if (Event.current.type == EventType.Repaint) pendingRoomGhost = new RoomGhost { id = board.At(roomPress.Value), at = fm, ok = ok, why = why, over = over };
+            }
+            else pendingRoomGhost = null;
             // input: press on the top-most card under the finger
             var ev = Event.current;
             if (ev.type == EventType.MouseDown && !OverlayOpen)
@@ -1769,7 +1807,7 @@ namespace DungeonDraft
 
         static readonly string[][] HelpPages =
         {
-            new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Drag a card from your hand onto a glowing spot on the grid. Every room must touch the entrance or another room. Drop a card on a room you already placed to swap them: the old room goes back to your hand.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
+            new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Drag a card from your hand onto a glowing spot on the grid. Every room must touch the entrance or another room. Drop a card on a room you already placed to swap them: the old room goes back to your hand. To take a room back, drag it from the board down into your hand.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
             new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, taking the way to the exit. He only steps aside for rooms he loves: the Rogue for treasure and events, the Cleric for healing and shrines, the Barbarian for fights, the Paladin for evil and the undead, the Wizard for libraries and the unknown. Other side rooms he skips.\n\nBefore you press GO, a ghost of the hero walks the exact route, and tags show why he steps aside." },
             new[] { "COMBOS AND DANGER", "Rooms side by side can combo: spikes hurt the monsters next to them, a Library makes undead drop spell scrolls, two of the same monster make a Nest with a bigger fight and better loot.\n\nEvery card adds danger. Build past the floor's danger target for bonus gold and souls." },
             new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear for 9 slots: head, chest, gloves, boots, necklace, two rings and two hands. Each class uses its own weapons and armour weight. At camp you can equip and salvage gear, and spend the shards from salvaging on upgrades that raise every stat, rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },

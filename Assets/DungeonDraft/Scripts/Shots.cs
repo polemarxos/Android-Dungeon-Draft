@@ -431,6 +431,24 @@ namespace DungeonDraft
                     if (board.At(target) != "library" || !run.hand.Contains(old) || run.hand.Count != handBefore) Fail("swap: board " + board.At(target) + ", old " + old + " in hand " + run.hand.Contains(old));
                     if (!board.ReachesExit()) Fail("swap broke the path");
                     yield return Shot("swapped", 0.6f);
+                    // drag a placed room down into the hand: it goes back
+                    Vector2Int? back = null;
+                    for (int i = board.order.Count - 1; i >= 0; i--) if (board.CanRemove(board.order[i])) { back = board.order[i]; break; }
+                    if (back != null)
+                    {
+                        roomPress = back; roomDragging = true;
+                        dragShotPos = new Vector2(Screen.width * 0.5f, handZoneTop + 9f * U);
+                        dio.SetPulse(back, new Color(0.45f, 0.75f, 1f, 0.9f));
+                        yield return Shot("drag_back", 0.5f);
+                        string id = board.At(back.Value);
+                        int hc = run.hand.Count;
+                        roomPress = null; roomDragging = false; dragShotPos = null;
+                        dio.SetPulse(null, Color.clear);
+                        TakeBackDrag(back.Value);
+                        if (board.Placed(back.Value) || run.hand.Count != hc + 1 || !run.hand.Contains(id)) Fail("drag back: " + id);
+                        yield return Shot("dragged_back", 0.6f);
+                    }
+                    else Fail("drag back: no removable room");
                 }
                 else Fail("drag_swap setup");
             }

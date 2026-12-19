@@ -119,6 +119,7 @@ namespace DungeonDraft
             }
             // a placement the host never confirmed goes back to normal
             if (coopPending != null && now - coopPendingAt > 6f) { coopPending = null; coopSwapOld = null; }
+            if (coopTakeCard != null && now - coopPendingAt > 6f) coopTakeCard = null;
         }
 
         void OnNet(string topic, string payload)
@@ -243,7 +244,7 @@ namespace DungeonDraft
         {
             cst = null;
             coopMyFloor = coopPlacedCount = coopBoardFloor = coopSentRun = coopSentCamp = coopLastWalk = 0;
-            coopPending = null; coopSwapOld = null; coopBoardSig = null; coopWaiting = false;
+            coopPending = null; coopSwapOld = null; coopBoardSig = null; coopTakeCard = null; coopWaiting = false;
             coopLastDown = 0f;
         }
 
@@ -322,7 +323,7 @@ namespace DungeonDraft
             coopMyFloor = cst.floor;
             coopBoardFloor = cst.floor;
             coopPlacedCount = 0;
-            coopPending = null; coopSwapOld = null; coopBoardSig = null;
+            coopPending = null; coopSwapOld = null; coopBoardSig = null; coopTakeCard = null;
             coopWaiting = false;
             board = cst.MakeBoard(run.BossId);
             Diorama.CurrentRun = run;
@@ -413,6 +414,13 @@ namespace DungeonDraft
                         coopPending = null; coopSwapOld = null; sel = -1;
                         break;
                     }
+            if (coopTakeCard != null && !cst.board.Exists(c => c.x == coopTakeCell.x && c.y == coopTakeCell.y))
+            {
+                // the host took the room off the board: it comes back into my hand
+                run.hand.Add(coopTakeCard);
+                Toast(Db.Cards[coopTakeCard].name + " went back to your hand");
+                coopTakeCard = null;
+            }
             coopPlacedCount = mine;
             string sig = cst.BoardSig();
             if (sig != coopBoardSig)
@@ -433,6 +441,26 @@ namespace DungeonDraft
         string coopBoardSig, coopSwapOld;
         Vector2Int coopSwapCell;
         bool coopTurnWasMine;
+
+        /// <summary>Co-op / duel: drag one of your rooms back into the hand; the host confirms.</summary>
+        void CoopTakeBack(Vector2Int cell)
+        {
+            if (cst.Duel)
+            {
+                if (!DuelBuilder) return;
+                SendUp(new CoopUp { t = "take", x = cell.x, y = cell.y });
+                sfx.Play("undo");
+                return;
+            }
+            if (coopPending != null || coopTakeCard != null) return;
+            coopTakeCard = board.At(cell);
+            coopTakeCell = cell;
+            coopPendingAt = Time.unscaledTime;
+            SendUp(new CoopUp { t = "take", x = cell.x, y = cell.y });
+            sfx.Play("undo");
+        }
+        string coopTakeCard;
+        Vector2Int coopTakeCell;
 
         /// <summary>Co-op / duel: drop a card on one of your rooms to swap it; the host confirms.</summary>
         void CoopSwap(int handIdx, Vector2Int cell)

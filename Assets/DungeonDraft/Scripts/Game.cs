@@ -443,7 +443,7 @@ namespace DungeonDraft
         void BuildInput()
         {
             if (dragShotPos != null) return;   // the tour is staging a drag for a screenshot
-            if (OverlayOpen) { pressIdx = -1; dragging = false; return; }
+            if (OverlayOpen) { pressIdx = -1; dragging = false; roomPress = null; roomDragging = false; return; }
             Vector2 mouse = Input.mousePosition;
             Vector2 gui = new Vector2(mouse.x, Screen.height - mouse.y);
 
@@ -488,14 +488,81 @@ namespace DungeonDraft
                 return;
             }
 
-            // taps on the board: a placed room opens its info panel
+            // a placed room: a tap opens its info panel; dragging it down into the hand takes it back
+            bool onBoard = gui.y >= HudBottom() && gui.y <= BoardBottomGui() && !OverVoiceButton(gui) && !pttHeld;
+            if (Input.GetMouseButtonDown(0))
+            {
+                roomPress = onBoard && dio.ScreenToCell(mouse, out var pc) && board.Placed(pc) ? pc : (Vector2Int?)null;
+                roomPressPos = gui;
+                roomDragging = false;
+            }
+            if (roomPress != null && Input.GetMouseButton(0))
+            {
+                if (!roomDragging && (gui - roomPressPos).magnitude > U * 3f)
+                {
+                    roomDragging = true; roomInfo = null;
+                    sfx.Play("pick", 0.7f);
+                }
+                if (roomDragging)
+                {
+                    bool ok = CanTakeBack(roomPress.Value, out _);
+                    dio.SetPulse(roomPress, ok ? new Color(0.45f, 0.75f, 1f, 0.9f) : new Color(1f, 0.3f, 0.25f, 0.9f));
+                }
+                return;
+            }
             if (Input.GetMouseButtonUp(0))
             {
-                if (gui.y < HudBottom() || gui.y > BoardBottomGui() || OverVoiceButton(gui) || pttHeld) return;
+                var rp = roomPress;
+                bool wasDrag = roomDragging;
+                roomPress = null; roomDragging = false;
+                if (wasDrag)
+                {
+                    dio.SetPulse(null, Color.clear);
+                    if (rp != null && gui.y >= handZoneTop)
+                    {
+                        if (CanTakeBack(rp.Value, out string why)) TakeBackDrag(rp.Value);
+                        else { Toast(why); sfx.Play("error", 0.6f); }
+                    }
+                    else sfx.Play("drop", 0.4f);
+                    return;
+                }
+                if (!onBoard) return;
                 if (!dio.ScreenToCell(mouse, out var cell)) { return; }
                 if (board.Placed(cell)) { roomInfo = roomInfo == cell ? (Vector2Int?)null : cell; sfx.Play("card", 0.5f, 1.2f); }
                 else roomInfo = null;
             }
+        }
+        Vector2Int? roomPress;
+        Vector2 roomPressPos;
+        bool roomDragging;
+        float handZoneTop = float.MaxValue;
+
+        /// <summary>Can this placed room go back to the hand? (solo: any; co-op: your own, on your turn; duel: the builder)</summary>
+        bool CanTakeBack(Vector2Int cell, out string why)
+        {
+            why = null;
+            if (!board.Placed(cell)) { why = ""; return false; }
+            if (TutGuided) { why = "Follow the guide, or tap Skip guide"; return false; }
+            if (!board.CanRemove(cell)) { why = "Other rooms are linked through this one"; return false; }
+            if (!coop) return true;
+            if (cst == null) { why = ""; return false; }
+            if (cst.Duel) { if (!DuelBuilder) { why = "Only the builder can take rooms back"; return false; } return true; }
+            foreach (var c in cst.board)
+                if (c.x == cell.x && c.y == cell.y)
+                {
+                    if (c.owner != MyIdx) { why = "That room belongs to " + cst.players[c.owner].name; return false; }
+                    if (!MyTurn) { why = "Wait for your turn"; return false; }
+                    return true;
+                }
+            why = ""; return false;
+        }
+
+        void TakeBackDrag(Vector2Int cell)
+        {
+            if (coop) { CoopTakeBack(cell); return; }
+            string name = Db.Cards[board.At(cell)].name;
+            TakeBack(cell);
+            Toast(name + " went back to your hand");
         }
         int dragTips;
         Vector2? dragShotPos;   // the screenshot tour's stand-in for a finger

@@ -282,6 +282,26 @@ namespace DungeonDraft
                     st.duelHand.Remove(u.card);
                     break;
                 }
+                case "take" when st.Duel:
+                {
+                    // the builder takes a room back into the rival's hand (the rest must stay linked)
+                    if (st.phase != 1 || me != st.builder || !st.handIn) return;
+                    int at = st.board.FindIndex(c => c.x == u.x && c.y == u.y);
+                    if (at < 0 || !st.MakeBoard(null).CanRemove(new Vector2Int(u.x, u.y))) { Broadcast(now); return; }
+                    st.duelHand.Add(st.board[at].card);
+                    st.board.RemoveAt(at);
+                    break;
+                }
+                case "take":
+                {
+                    // take one of your own rooms back on your turn; it counts as your turn
+                    if (st.phase != 1 || me != st.turn || st.players[me].done) return;
+                    int at = st.board.FindIndex(c => c.x == u.x && c.y == u.y);
+                    if (at < 0 || st.board[at].owner != me || !st.MakeBoard(null).CanRemove(new Vector2Int(u.x, u.y))) { Broadcast(now); return; }
+                    st.board.RemoveAt(at);
+                    NextTurn();
+                    break;
+                }
                 case "swap" when st.Duel:
                 {
                     // the builder swaps a placed room for one in the rival's hand; the old room goes back to that hand
