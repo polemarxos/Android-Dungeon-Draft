@@ -179,6 +179,30 @@ namespace DungeonDraft
 
         enum Btn { Normal, Primary, Danger, Ghost }
 
+        int sliderId = -1;
+        /// <summary>A volume slider: label on the left, a track with a knob, the percent on the right. Drag or tap the track.</summary>
+        float Slider(int id, Rect r, string label, float v)
+        {
+            float lw = r.width * 0.3f, pw = r.width * 0.16f;
+            Txt(new Rect(r.x, r.y, lw, r.height), label, 3.2f, Ink, TextAnchor.MiddleLeft, fBold);
+            Rect tr = new Rect(r.x + lw, r.y, r.width - lw - pw, r.height);
+            float th = 1.4f * U, cy = tr.center.y;
+            RR(new Rect(tr.x, cy - th / 2f, tr.width, th), Pal.H("2E2838"), 0.7f);
+            RR(new Rect(tr.x, cy - th / 2f, tr.width * v, th), Pal.H("B8741E"), 0.7f);
+            float kr = 2.6f * U;
+            Rect knob = new Rect(tr.x + tr.width * v - kr, cy - kr, kr * 2f, kr * 2f);
+            RR(new Rect(knob.x, knob.y + U * 0.4f, knob.width, knob.height), new Color(0, 0, 0, 0.5f), 2.6f);
+            RR(knob, sliderId == id ? Pal.H("FFE08A") : Pal.H("F2C14E"), 2.6f);
+            Txt(new Rect(tr.xMax, r.y, pw, r.height), Mathf.RoundToInt(v * 100f) + "%", 3f, Dim, TextAnchor.MiddleRight, fBody);
+            var e = Event.current;
+            Rect grab = new Rect(tr.x - kr, r.y, tr.width + kr * 2f, r.height);
+            if (e.type == EventType.MouseDown && grab.Contains(e.mousePosition)) { sliderId = id; }
+            if (sliderId == id && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag))
+            { v = Mathf.Clamp01((e.mousePosition.x - tr.x) / tr.width); v = Mathf.Round(v * 20f) / 20f; e.Use(); }
+            if (sliderId == id && e.type == EventType.MouseUp) { sliderId = -1; e.Use(); sfx.Play("click", 0.8f); }
+            return v;
+        }
+
         bool Button(Rect r, string label, Btn kind = Btn.Normal, bool enabled = true, float sizeU = 3.6f)
         {
             bool hot = enabled && r.Contains(Event.current.mousePosition) && Input.GetMouseButton(0);
@@ -707,10 +731,10 @@ namespace DungeonDraft
             {
                 string hint;
                 if (CursesLeft()) hint = "Curses in your hand must be placed before you can go.";
-                else if (!board.ReachesExit()) hint = "Tap a card, then a glowing spot (or drag it). Build a path of rooms from the entrance to the exit.";
+                else if (!board.ReachesExit()) hint = "Drag a card onto a glowing spot. Build a path of rooms from the entrance to the exit. Drop a card on a placed room to swap them.";
                 else hint = "The ghost shows how " + run.H.name.Split(' ')[1] + " will walk. He only leaves the way out for rooms he loves. Tap a placed room for info, or press Go.";
                 bool anyNow = false; foreach (var l in handNow) if (l.Count > 0) anyNow = true;
-                if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: tap one to see where.";
+                if (!CursesLeft() && anyNow) hint += "  Glowing cards make a combo now: drag one to see where.";
                 string cl = coop && cst != null ? (cst.Duel ? DuelLine() : CoopBuildLine()) : null;
                 if (cl != null)
                 {
@@ -761,11 +785,20 @@ namespace DungeonDraft
                 Rect r = cardRects[sel];
                 if (dragging)
                 {
-                    Vector2 m = ev.mousePosition;
+                    Vector2 m = dragShotPos ?? ev.mousePosition;
                     r = new Rect(m.x - cardW * 0.5f, m.y - handH * 0.8f, cardW, handH);
                 }
                 CardFace(r, Db.Cards[run.hand[sel]], true);
                 if (!TutGuided) DrawComboBadge(r, sel, true);
+                // over a placed room: say what the swap does
+                if (dragging && hoverCell != null && !board.CanPlace(hoverCell.Value) && CanSwap(hoverCell.Value))
+                {
+                    string back = Db.Cards[board.At(hoverCell.Value)].name;
+                    Rect lr = new Rect(Mathf.Clamp(r.center.x - 24f * U, X0, X0 + CW - 48f * U), r.y - 7.5f * U, 48f * U, 6f * U);
+                    RR(lr, new Color(0.25f, 0.12f, 0.04f, 0.92f), 1.4f);
+                    RRLine(lr, Pal.H("FF9A3C"), Mathf.Max(1f, U * 0.3f), 1.4f);
+                    FitTxt(lr, "Swap: " + back + " back to hand", 2.8f, Pal.H("FFC27A"), fBold);
+                }
             }
             if (n == 0) Txt(new Rect(X0, yHand, CW, handH), "No cards left in your hand", 3f, Dim, TextAnchor.MiddleCenter, fBody, false);
 
@@ -944,7 +977,7 @@ namespace DungeonDraft
             {
                 var it = run.Worn(kv.Key);
                 GearTile(kv.Value, it, EmptyIcon(kv.Key), false, null, SlotUsed(kv.Key) ? Items.SlotName(kv.Key) : "Two-hander");
-                if (it != null && Hit(kv.Value)) { gearPopSlot = (int)kv.Key; gearPopPack = -1; rerollSel = 0; sfx.Play("click"); }
+                if (it != null && Hit(kv.Value)) { gearPopSlot = (int)kv.Key; gearPopPack = -1; sfx.Play("click"); }
             }
             // corners: set bonuses and the hero
             Rect info = new Rect(Cell(1, 1).x, Cell(1, 1).y, tw * 2f + g, t * 2f + g);
@@ -964,7 +997,7 @@ namespace DungeonDraft
                 Rect r = new Rect(bx + i * (bw + g), y, bw, bh);
                 var it = i < run.bag.Count ? run.bag[i] : null;
                 GearTile(r, it, null, false, null, null, it != null && Better(it));
-                if (it != null && Hit(r)) { gearPopPack = i; gearPopSlot = -1; rerollSel = 0; sfx.Play("click"); }
+                if (it != null && Hit(r)) { gearPopPack = i; gearPopSlot = -1; sfx.Play("click"); }
             }
             y += bh + 2f * U;
 
@@ -1122,7 +1155,7 @@ namespace DungeonDraft
             }
         }
 
-        int shopPop = -1, shopCardPop = -1, rerollSel;
+        int shopPop = -1, shopCardPop = -1;
 
         Rect Modal(float hU)
         {
@@ -1133,7 +1166,7 @@ namespace DungeonDraft
         }
 
         /// <summary>Item card: picture, name, kind, stats compared with what's worn, extras, special rule and set bonus.</summary>
-        void GearInfo(Rect m, Item it, Item compare, ref float y, bool rerollable = false)
+        void GearInfo(Rect m, Item it, Item compare, ref float y, bool upgradePreview = false)
         {
             var rc = Items.RarityColor(it.R);
             var b = it.B;
@@ -1150,6 +1183,9 @@ namespace DungeonDraft
             // stats with the difference from what's worn now
             var a = Items.StatsOf(it);
             var c = compare != null ? Items.StatsOf(compare) : new Stats();
+            // worn items show what the next upgrade gives: "→ 7" in green
+            Stats next = null;
+            if (upgradePreview && it.up < Items.MaxUpgrade) { it.up++; next = Items.StatsOf(it); it.up--; }
             float lh = 3.9f * U;
             foreach (var k in Stats.Keys)
             {
@@ -1157,31 +1193,14 @@ namespace DungeonDraft
                 if (va == 0 && vc == 0) continue;
                 Rect lr = new Rect(m.x + 6f * U, y, m.width - 12f * U, lh);
                 Txt(new Rect(lr.x, lr.y, lr.width * 0.62f, lr.height), va == 0 ? "—  " + Stats.Short(k) : Stats.Label(k, va), 2.8f, va == 0 ? Dim : Ink, TextAnchor.MiddleLeft, fBold, false);
-                if (compare != null && va != vc)
+                if (next != null && next.Get(k) != va)
+                    Txt(new Rect(lr.x + lr.width * 0.62f, lr.y, lr.width * 0.38f, lr.height), "→ " + Stats.Label(k, next.Get(k)).Split(' ')[0], 2.8f, Pal.H("6FE08A"), TextAnchor.MiddleRight, fBold, false);
+                else if (compare != null && va != vc)
                 {
                     int d = va - vc;
                     Txt(new Rect(lr.x + lr.width * 0.62f, lr.y, lr.width * 0.38f, lr.height), (d > 0 ? "+" : "") + d + (Stats.Percent(k) ? "%" : ""), 2.8f, d > 0 ? Pal.H("6FE08A") : Pal.H("FF7A6A"), TextAnchor.MiddleRight, fBold, false);
                 }
                 y += lh;
-            }
-            // random extras can be rerolled (worn items)
-            if (rerollable && it.ax.Count > 0)
-            {
-                y += 0.8f * U;
-                Txt(new Rect(m.x, y, m.width, 3.4f * U), "Tap an extra to pick it for a reroll", 2.2f, Dim, TextAnchor.MiddleCenter, fBody, false);
-                y += 3.8f * U;
-                for (int i = 0; i < it.ax.Count; i++)
-                {
-                    var ax = it.ax[i];
-                    int cpos = ax.IndexOf(':');
-                    int.TryParse(ax.Substring(cpos + 1), out int v);
-                    Rect lr = new Rect(m.x + 8f * U, y, m.width - 16f * U, 4.2f * U);
-                    bool sel = rerollSel == i;
-                    RR(lr, sel ? new Color(0.25f, 0.45f, 0.6f, 0.45f) : new Color(1, 1, 1, 0.05f), 1.2f);
-                    Txt(lr, Stats.Label(ax.Substring(0, cpos), v), 2.5f, sel ? Pal.H("9FE8FF") : Ink, TextAnchor.MiddleCenter, fBold, false);
-                    if (Hit(lr)) rerollSel = i;
-                    y += 4.8f * U;
-                }
             }
             if (b.text != null) { y += 0.5f * U; Txt(new Rect(m.x + 4f * U, y, m.width - 8f * U, 6.5f * U), b.text, 2.6f, Pal.H("F0D080"), TextAnchor.UpperCenter, fBody, true); y += 6.5f * U; }
             if (b.set != null)
@@ -1255,17 +1274,16 @@ namespace DungeonDraft
                     string lbl = !room ? "Backpack full (two-handed swap)" : Items.TwoHanded(it.B) && run.Worn(EqSlot.Off) != null ? "Equip (off hand goes to the pack)" : "Equip";
                     if (Button(new Rect(L1.x, L1.y, m.width - 6f * U, L1.height), lbl, Btn.Primary, can && room, 3f)) { run.Equip(gearPopPack, slot); Equipped(); }
                 }
-                if (Button(L2, "Salvage +" + Items.Shards(it), Btn.Normal, true, 2.9f)) { run.Salvage(gearPopPack); sfx.Play("gear"); run.Save(); gearPopPack = -1; }
+                if (Button(L2, "Salvage +" + Items.Shards(it), Btn.Normal, true, 2.9f)) { run.Salvage(gearPopPack); sfx.Play("salvage"); run.Save(); gearPopPack = -1; }
                 if (Button(R2, "Close", Btn.Ghost)) gearPopPack = -1;
             }
             else
             {
-                int ucost = run.Price(Items.UpgradeCost(it));
-                bool canUp = it.up < Items.MaxUpgrade && run.gold >= ucost;
-                if (Button(L1, it.up >= Items.MaxUpgrade ? "Fully upgraded" : "Upgrade  " + ucost + "g", Btn.Primary, canUp, 2.8f)) { if (run.Upgrade(it)) { sfx.Play("hit", 0.7f, 1.4f); Fx.Burst(dio.hero != null ? dio.hero.transform.position + Vector3.up * 0.3f : Vector3.zero, "hit"); run.Save(); } }
-                int rcost = Items.RerollCost(it);
-                bool canRe = it.ax.Count > 0 && run.shards >= rcost;
-                if (Button(R1, it.ax.Count == 0 ? "No extras" : "Reroll  " + rcost + " shards", Btn.Normal, canRe, 2.6f)) { if (run.Reroll(it, rerollSel)) { sfx.Play("magic"); run.Save(); } }
+                int ucost = Items.UpgradeCost(it);
+                bool canUp = it.up < Items.MaxUpgrade && run.shards >= ucost;
+                Rect UB = new Rect(L1.x, L1.y, m.width - 6f * U, L1.height);
+                string ul = it.up >= Items.MaxUpgrade ? "Fully upgraded (+" + Items.MaxUpgrade + ")" : "Upgrade to +" + (it.up + 1) + "   ·   " + ucost + " shards" + (run.shards < ucost ? " (you have " + run.shards + ")" : "");
+                if (Button(UB, ul, Btn.Primary, canUp, 2.8f)) { if (run.Upgrade(it)) { sfx.Play("upgrade"); Fx.Burst(dio.hero != null ? dio.hero.transform.position + Vector3.up * 0.3f : Vector3.zero, "hit"); RefreshHeroLook(); run.Save(); } }
                 bool room = run.bag.Count < run.PackSize;
                 if (Button(L2, "Unequip", Btn.Normal, room, 3f)) { run.Unequip((EqSlot)gearPopSlot); RefreshHeroLook(); run.Save(); gearPopSlot = -1; }
                 if (Button(R2, "Close", Btn.Ghost)) gearPopSlot = -1;
@@ -1376,7 +1394,7 @@ namespace DungeonDraft
             if (Button(new Rect(bx, by, bw, 9f * U), "Play together", Btn.Normal, true, 3.6f)) OpenLobby();
             by += 11f * U;
             float hw = (bw - 2f * U) / 2f;
-            if (Button(new Rect(bx, by, hw, 8f * U), meta.sound ? "Sound on" : "Sound off", Btn.Ghost, true, 3f)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
+            if (Button(new Rect(bx, by, hw, 8f * U), "Settings", Btn.Ghost, true, 3f)) settings = true;
             if (has) { if (Button(new Rect(bx + hw + 2f * U, by, hw, 8f * U), "How to play", Btn.Ghost, true, 3f)) { help = true; helpPage = 0; } }
             else if (Button(new Rect(bx + hw + 2f * U, by, hw, 8f * U), meta.fast ? "Walk: fast" : "Walk: normal", Btn.Ghost, true, 3f)) { meta.fast = !meta.fast; walkSpeed = meta.fast ? 2f : 1f; meta.Save(); }
             by += 10f * U;
@@ -1710,12 +1728,15 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- menus
         void DrawSettings()
         {
-            Rect m = Modal((run != null ? 92f : 70f) + (coop ? 10f : 0f));
+            Rect m = Modal((run != null ? 102f : 80f) + (coop ? 10f : 0f));
             float y = m.y + 3f * U;
             Txt(new Rect(m.x, y, m.width, 7f * U), "MENU", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
             float x = m.x + 5f * U, w = m.width - 10f * U;
-            if (Button(new Rect(x, y, w, 8.5f * U), meta.sound ? "Sound: on" : "Sound: off", Btn.Normal)) { meta.sound = !meta.sound; sfx.on = meta.sound; meta.Save(); }
+            float mv = Slider(1, new Rect(x, y, w, 8.5f * U), "Music", sfx.MusicVol);
+            y += 10f * U;
+            float ev = Slider(2, new Rect(x, y, w, 8.5f * U), "Effects", sfx.SfxVol);
+            if (mv != sfx.MusicVol || ev != sfx.SfxVol) sfx.SetVolumes(mv, ev);
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), meta.fast ? "Walk speed: fast" : "Walk speed: normal", Btn.Normal)) { meta.fast = !meta.fast; walkSpeed = meta.fast ? 2f : 1f; meta.Save(); }
             y += 10f * U;
@@ -1748,10 +1769,10 @@ namespace DungeonDraft
 
         static readonly string[][] HelpPages =
         {
-            new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Tap a card, then a glowing spot on the grid (or drag it there). Every room must touch the entrance or another room.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
+            new[] { "BUILD THE DUNGEON", "You don't control the hero. Each floor you get a hand of room cards. Drag a card from your hand onto a glowing spot on the grid. Every room must touch the entrance or another room. Drop a card on a room you already placed to swap them: the old room goes back to your hand.\n\nLink the entrance at the bottom to the exit at the top, then press GO." },
             new[] { "THE HERO WALKS ALONE", "The hero walks through your rooms on their own, taking the way to the exit. He only steps aside for rooms he loves: the Rogue for treasure and events, the Cleric for healing and shrines, the Barbarian for fights, the Paladin for evil and the undead, the Wizard for libraries and the unknown. Other side rooms he skips.\n\nBefore you press GO, a ghost of the hero walks the exact route, and tags show why he steps aside." },
             new[] { "COMBOS AND DANGER", "Rooms side by side can combo: spikes hurt the monsters next to them, a Library makes undead drop spell scrolls, two of the same monster make a Nest with a bigger fight and better loot.\n\nEvery card adds danger. Build past the floor's danger target for bonus gold and souls." },
-            new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear for 9 slots: head, chest, gloves, boots, necklace, two rings and two hands. Each class uses its own weapons and armour weight. At camp you can equip, upgrade, reroll and salvage gear, rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
+            new[] { "GEAR, CAMP AND SOULS", "Armories, relics, mimics and bosses drop gear for 9 slots: head, chest, gloves, boots, necklace, two rings and two hands. Each class uses its own weapons and armour weight. At camp you can equip and salvage gear, and spend the shards from salvaging on upgrades that raise every stat, rest, trade and remove a card.\n\nBeat the Bone Warden on floor 5 and the Lich King on floor 10. Souls from every run unlock new heroes, rooms and gear." },
         };
 
         void DrawHelp()

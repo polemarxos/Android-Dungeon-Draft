@@ -204,6 +204,26 @@ namespace DungeonDraft
             gearPopPack = 0;
             yield return Shot("camp_gear");
             gearPopPack = -1;
+            // the Blacksmith: shards buy upgrades, and every stat on the item grows
+            var wornW = run.Worn(EqSlot.Main);
+            if (wornW != null)
+            {
+                run.shards = 9;
+                var before = Items.StatsOf(wornW);
+                gearPopSlot = (int)EqSlot.Main;
+                yield return Shot("camp_upgrade", 0.5f);
+                int sh = run.shards;
+                if (!run.Upgrade(wornW)) Fail("upgrade with " + sh + " shards failed");
+                else
+                {
+                    if (run.shards != sh - 2) Fail("first upgrade should cost 2 shards, cost " + (sh - run.shards));
+                    var after = Items.StatsOf(wornW);
+                    foreach (var k in Stats.Keys)
+                        if (before.Get(k) > 0 && k != "spd" && after.Get(k) <= before.Get(k)) Fail("upgrade didn't raise " + k);
+                }
+                yield return Shot("camp_upgraded", 0.5f);
+                gearPopSlot = -1;
+            }
             shopPop = 0;
             yield return Shot("camp_shop");
             shopPop = -1;
@@ -393,6 +413,27 @@ namespace DungeonDraft
             RefreshHints();
             yield return Shot("hand_combo_held", 0.6f);
             sel = -1;
+            // drag a card over a placed room: it glows orange and says the old room goes back to the hand
+            {
+                int si = run.hand.IndexOf("library");
+                var target = new Vector2Int(1, 2);
+                if (si >= 0 && board.Placed(target))
+                {
+                    var gp = dio.WorldToGui(Diorama.Cell(target), out _);
+                    sel = si; pressIdx = si; dragging = true; hoverCell = target; dragShotPos = gp;
+                    dio.SetPulse(target, new Color(1f, 0.5f, 0.15f, 0.9f));
+                    yield return Shot("drag_swap", 0.5f);
+                    string old = board.At(target);
+                    int handBefore = run.hand.Count;
+                    sel = -1; pressIdx = -1; dragging = false; hoverCell = null; dragShotPos = null;
+                    dio.SetPulse(null, Color.clear);
+                    SwapCard(si, target);
+                    if (board.At(target) != "library" || !run.hand.Contains(old) || run.hand.Count != handBefore) Fail("swap: board " + board.At(target) + ", old " + old + " in hand " + run.hand.Contains(old));
+                    if (!board.ReachesExit()) Fail("swap broke the path");
+                    yield return Shot("swapped", 0.6f);
+                }
+                else Fail("drag_swap setup");
+            }
 
             // event rooms on an Act I floor
             run = RunState.New(Db.Hero("rogue"), meta, 2024);
@@ -758,7 +799,6 @@ namespace DungeonDraft
                     if (run.shopItems.Count > 0 && rnd.NextDouble() < 0.6) { int si = rnd.Next(run.shopItems.Count); if (!run.shopItems[si].Empty) BuyGear(si); }
                     var wornNow = run.Worn(EqSlot.Main);
                     if (wornNow != null && rnd.NextDouble() < 0.4) run.Upgrade(wornNow);
-                    if (wornNow != null && wornNow.ax.Count > 0 && rnd.NextDouble() < 0.4) run.Reroll(wornNow, 0);
                     if (run.shopCards.Count > 0 && rnd.NextDouble() < 0.4) BuyCard(rnd.Next(run.shopCards.Count));
                     if (rnd.NextDouble() < 0.4 && !run.removedCard && run.gold >= run.RemovePrice && run.deck.Count > 8) RemoveCard(rnd.Next(run.deck.Count));
                     if (rnd.NextDouble() < 0.4 && run.Worn(EqSlot.Ring1) != null && run.bag.Count < run.PackSize) run.Unequip(EqSlot.Ring1);

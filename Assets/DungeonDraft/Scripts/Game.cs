@@ -55,7 +55,7 @@ namespace DungeonDraft
         static readonly Vector2Int[] TutCell = { new Vector2Int(1, 1), new Vector2Int(1, 2), new Vector2Int(2, 2), new Vector2Int(1, 3) };
         static readonly string[] TutText =
         {
-            "Monster rooms give XP and gold. Tap the Goblin Den, then the glowing spot above the entrance.",
+            "Monster rooms give XP and gold. Drag the Goblin Den onto the glowing spot above the entrance.",
             "Two of the same monster side by side make a NEST: one bigger fight, +50% loot. Put the other Goblin Den above it.",
             "A Spike Hall hurts the monsters next to it. Place it beside the goblins.",
             "The Campfire heals the hero. Put it at the top: the path now reaches the exit and a ghost of the hero shows his walk.",
@@ -105,7 +105,8 @@ namespace DungeonDraft
             dio = gameObject.AddComponent<Diorama>();
             dio.Init();
             sfx = Sfx.Create(transform);
-            sfx.on = meta.sound;
+            // the old "Sound off" switch becomes zero volume on the new sliders
+            if (!meta.sound) { sfx.SetVolumes(0f, 0f); meta.sound = true; meta.Save(); }
             walkSpeed = meta.fast ? 2f : 1f;
             Art.SetTileStyle(meta.tiles);
             dio.RenderCardArt();
@@ -204,7 +205,7 @@ namespace DungeonDraft
             RefreshPlan();
             shownHp = run.hp; shownMax = run.MaxHp; shownGold = run.gold;
             Banner(run.floor == run.MaxFloor ? "Final floor" : (run.mode == "daily" ? "Daily floor " + run.ShownFloor : "Floor " + run.floor), run.BossFloor ? "A boss waits at the exit" : "Danger target " + run.DangerTarget);
-            if (run.BossFloor) sfx.Play("roar", 0.5f);
+            if (run.BossFloor) sfx.Play("boss", 0.6f);
             else sfx.Play("door", 0.6f);
         }
 
@@ -389,6 +390,7 @@ namespace DungeonDraft
             bool busy = scr == Scr.Walk || Input.GetMouseButton(0) || Input.touchCount > 0 || dio.Moving;
             int fps = busy ? 60 : 30;
             if (Application.targetFrameRate != fps) Application.targetFrameRate = fps;
+            sfx.InRun(run != null && (scr == Scr.Build || scr == Scr.Walk || scr == Scr.Reward || scr == Scr.Camp || scr == Scr.End));
             if (scr != Scr.Build) roomInfo = null;
             if (roomInfo != shownRoomInfo && !dragging)
             {
@@ -430,7 +432,7 @@ namespace DungeonDraft
             {
                 case Scr.Title: Application.Quit(); break;
                 case Scr.Heroes: case Scr.Unlocks: case Scr.Book: scr = Scr.Title; break;
-                case Scr.Build: if (sel >= 0) sel = -1; else confirmQuit = true; break;
+                case Scr.Build: confirmQuit = true; break;
                 case Scr.Camp: case Scr.Reward: confirmQuit = true; break;
                 case Scr.End: ShowTitle(); break;
             }
@@ -444,30 +446,39 @@ namespace DungeonDraft
             Vector2 mouse = Input.mousePosition;
             Vector2 gui = new Vector2(mouse.x, Screen.height - mouse.y);
 
+            // cards are only ever dragged: pick one up from the hand, drop it on a glowing spot,
+            // or on a placed room to swap them (the old room goes back to the hand)
             if (pressIdx >= 0)
             {
                 if (Input.GetMouseButton(0))
                 {
-                    if (!dragging && zoomCard == null && (gui - pressPos).magnitude > U * 3f) { dragging = true; sel = pressIdx; sfx.Play("card", 0.6f); }
+                    if (!dragging && zoomCard == null && (gui - pressPos).magnitude > U * 3f) { dragging = true; sel = pressIdx; roomInfo = null; sfx.Play("pick", 0.7f); }
                     if (dragging)
                     {
                         hoverCell = dio.ScreenToCell(mouse, out var c) ? c : (Vector2Int?)null;
-                        dio.SetPulse(hoverCell != null && board.CanPlace(hoverCell.Value) ? hoverCell : null, new Color(1f, 0.85f, 0.4f, 0.8f));
+                        var hc = hoverCell;
+                        if (hc != null && board.CanPlace(hc.Value)) dio.SetPulse(hc, new Color(1f, 0.85f, 0.4f, 0.8f));
+                        else if (hc != null && CanSwap(hc.Value)) dio.SetPulse(hc, new Color(1f, 0.5f, 0.15f, 0.9f));
+                        else dio.SetPulse(null, Color.clear);
                     }
                 }
                 else
                 {
                     if (dragging)
                     {
-                        if (hoverCell != null && board.CanPlace(hoverCell.Value)) PlaceCard(pressIdx, hoverCell.Value);
-                        else sel = pressIdx;
+                        var hc = hoverCell;
+                        if (hc != null && board.CanPlace(hc.Value)) PlaceCard(pressIdx, hc.Value);
+                        else if (hc != null && CanSwap(hc.Value)) SwapCard(pressIdx, hc.Value);
+                        else if (hc != null) { PlaceCard(pressIdx, hc.Value); sfx.Play("error", 0.6f); }   // says why it can't go there
+                        else sfx.Play("card", 0.4f, 0.9f);                                                   // dropped back in the hand
                     }
                     else if (!zoomUsed)
                     {
-                        roomInfo = null;
-                        sel = sel == pressIdx ? -1 : pressIdx;
-                        sfx.Play("card", 0.6f);
+                        dragTips++;
+                        if (dragTips <= 3 || dragTips % 5 == 0) Toast("Drag the card onto the board");
+                        sfx.Play("card", 0.5f);
                     }
+                    sel = -1;
                     pressIdx = -1;
                     dragging = false;
                     hoverCell = null;
@@ -476,20 +487,42 @@ namespace DungeonDraft
                 return;
             }
 
-            // taps on the board
+            // taps on the board: a placed room opens its info panel
             if (Input.GetMouseButtonUp(0))
             {
                 if (gui.y < HudBottom() || gui.y > BoardBottomGui() || OverVoiceButton(gui) || pttHeld) return;
                 if (!dio.ScreenToCell(mouse, out var cell)) { return; }
-                if (sel >= 0)
-                {
-                    if (board.CanPlace(cell)) PlaceCard(sel, cell);
-                    else if (board.Placed(cell)) { sel = -1; }
-                    else PlaceCard(sel, cell); // shows why it can't go there
-                }
-                else if (board.Placed(cell)) { roomInfo = roomInfo == cell ? (Vector2Int?)null : cell; sfx.Play("card", 0.5f, 1.2f); }
+                if (board.Placed(cell)) { roomInfo = roomInfo == cell ? (Vector2Int?)null : cell; sfx.Play("card", 0.5f, 1.2f); }
                 else roomInfo = null;
             }
+        }
+        int dragTips;
+        Vector2? dragShotPos;   // the screenshot tour's stand-in for a finger
+
+        /// <summary>A placed room can be swapped for a hand card (solo; in co-op only your own rooms; the duel builder any room).</summary>
+        bool CanSwap(Vector2Int cell)
+        {
+            if (!board.Placed(cell) || TutGuided) return false;
+            if (!coop) return true;
+            if (cst == null) return false;
+            if (cst.Duel) return DuelBuilder;
+            foreach (var c in cst.board) if (c.x == cell.x && c.y == cell.y) return c.owner == MyIdx;
+            return false;
+        }
+
+        void SwapCard(int handIdx, Vector2Int cell)
+        {
+            if (handIdx < 0 || handIdx >= run.hand.Count || !CanSwap(cell)) return;
+            if (coop) { CoopSwap(handIdx, cell); return; }
+            string old = board.Replace(cell, run.hand[handIdx]);
+            run.hand[handIdx] = old;
+            roomInfo = null;
+            SyncPlacements();
+            sfx.Play("swap");
+            Toast(Db.Cards[old].name + " went back to your hand");
+            dio.ClearMonsters(cell);
+            dio.SyncBoard(board);
+            RefreshPlan();
         }
 
         // ---------------------------------------------------------------- playback
@@ -553,7 +586,7 @@ namespace DungeonDraft
                                 m.Face(HeroSpot(e.cell, prevCell) - m.transform.localPosition);
                                 if (m.rig != null) m.Act(m.rig.taunt, 0.9f);
                             }
-                    sfx.Play("step", 0.5f, Random.Range(0.9f, 1.1f));
+                    sfx.PlayAt("step", hero.transform.position, 0.5f);
                     return 0.36f;
                 }
                 case EvKind.FightStart:
@@ -642,7 +675,7 @@ namespace DungeonDraft
                     {
                         if (f != null) { hero.Lunge(f.transform.position - hero.transform.position); Fx.Burst(Mid(f), "magic"); }
                         Float(Above(f) + SideOffset(0.13f), "Shielded!", Pal.H("9FD8FF"), 1.1f);
-                        sfx.Play("hit", 0.5f, 0.6f);
+                        sfx.PlayAt("block", f != null ? f.transform.position : hero.transform.position, 0.8f);
                         return 0.4f;
                     }
                     bool crit = e.s == "crit";
@@ -659,8 +692,9 @@ namespace DungeonDraft
                     if (big && !skipping) { dio.Punch(0.45f, 0f); HitStop(crit ? 0.09f : 0.05f); }
                     if (crit && !skipping) Flash(new Color(1f, 0.9f, 0.6f, 0.18f));
                     Float(Above(f) + SideOffset(0.13f), (crit ? "CRIT -" : "-") + e.a, crit ? Pal.H("FFD040") : new Color(1f, 0.95f, 0.8f), big ? 1.35f : 1.1f, big);
-                    sfx.Play("slash", 0.7f, Random.Range(0.9f, 1.15f));
-                    sfx.Play("hit", 0.6f, Random.Range(0.9f, 1.1f));
+                    Vector3 fp = f != null ? f.transform.position : hero.transform.position;
+                    if (crit) sfx.PlayAt("crit", fp, 0.9f);
+                    else { sfx.PlayAt("slash", fp, 0.7f); sfx.PlayAt("hit", fp, big ? 0.85f : 0.65f, big ? 0.9f : 1f); }
                     dio.shake = Mathf.Max(dio.shake, 0.15f);
                     return 0.4f;
                 }
@@ -693,7 +727,7 @@ namespace DungeonDraft
                     string what = e.s ?? "Dodge!";
                     if (!skipping)
                     {
-                        if (what.StartsWith("Blocked")) { if (!hero.Act("Block_Hit", 0.5f)) hero.Act("Block", 0.5f); sfx.Play("hit", 0.5f, 0.7f); }
+                        if (what.StartsWith("Blocked")) { if (!hero.Act("Block_Hit", 0.5f)) hero.Act("Block", 0.5f); sfx.PlayAt("block", hero.transform.position, 0.8f); }
                         else if (what.StartsWith("Shield")) { Fx.Burst(Mid(hero), "magic"); sfx.Play("magic", 0.4f, 1.4f); }
                         else hero.Act("Dodge_Backward", 0.5f);
                     }
@@ -715,7 +749,7 @@ namespace DungeonDraft
                     }
                     Fx.Burst(Mid(hero), "hurt");
                     Float(Above(hero) + SideOffset(-0.13f), "-" + e.a, Pal.H("FF5050"), 1.15f);
-                    sfx.Play("hurt", 0.6f, Random.Range(0.9f, 1.1f));
+                    sfx.PlayAt("hurt", hero.transform.position, 0.6f);
                     dio.shake = Mathf.Max(dio.shake, 0.3f);
                     return 0.42f;
                 }
@@ -734,7 +768,7 @@ namespace DungeonDraft
                     bool last = true;
                     for (int i = 0; i < foeHp.Count; i++) if (foeHp[i] > 0) last = false;
                     if (!skipping) dio.Punch(last ? 0.9f : 0.4f, last ? (foes.Count > 0 && board.boss != null && heroCell == GameInfo.Exit ? 1.0f : 0.4f) : 0f);
-                    sfx.Play("die", 0.5f, Random.Range(0.9f, 1.2f));
+                    sfx.PlayAt("die", f != null ? f.transform.position : hero.transform.position, 0.55f);
                     return 0.3f;
                 }
                 case EvKind.Summon:
@@ -780,7 +814,8 @@ namespace DungeonDraft
                     else hero.HitFlash(Pal.H("FF3030"));
                     Float(Above(hero), "-" + e.a + "  " + e.s, Pal.H("FF6040"), 1f);
                     Fx.Burst(hero.transform.position + Vector3.up * 0.05f, "trap");
-                    sfx.Play("trap");
+                    string trapId = board.At(heroCell);
+                    sfx.PlayAt(trapId == "spike_hall" ? "spikes" : trapId != null && trapId.Contains("bridge") ? "bridge" : "trap", hero.transform.position);
                     dio.shake = Mathf.Max(dio.shake, 0.35f);
                     return 0.55f + rx;
                 }
@@ -797,7 +832,7 @@ namespace DungeonDraft
                     float rx = !skipping && e.a > 0 && !inFight && mine ? RoomAct(hero, "gold") : 0f;
                     if (mine) shownGold += e.a;
                     Float(Above(hero, 0.6f), (e.a >= 0 ? "+" : "") + e.a + " gold" + (e.s != null ? "  " + e.s : ""), Pal.H("F2C14E"), 0.95f);
-                    if (e.a > 0) { sfx.Play("coin", 0.8f); Fx.Burst(Mid(hero) + Vector3.up * 0.15f, "coins"); }
+                    if (e.a > 0) { sfx.PlayAt("coin", hero.transform.position, 0.8f); Fx.Burst(Mid(hero) + Vector3.up * 0.15f, "coins"); }
                     return 0.35f + rx;
                 }
                 case EvKind.Gear:
@@ -806,6 +841,7 @@ namespace DungeonDraft
                     float rx = skipping || inFight ? 0f : RoomAct(hero, "gear");
                     Float(Above(hero, 0.7f), e.s + (e.b == 1 ? "" : " (pack full: +" + e.a + " shards)"), col, 1.1f, true);
                     if (e.item != null && e.item.r >= 3 && !skipping) Fx.Burst(Mid(hero) + Vector3.up * 0.2f, "magic");
+                    if (!inFight) sfx.PlayAt("chest", hero.transform.position, 0.7f);
                     sfx.Play("gear");
                     return 0.8f + rx;
                 }
@@ -854,7 +890,7 @@ namespace DungeonDraft
                     if (hero.Act("Spellcast_Raise", 0.8f)) { Fx.Burst(Mid(hero) + Vector3.up * 0.1f, "magic"); sfx.Play("magic", 0.5f, 1f); return 0.45f; }
                     break;
                 case "paladin":
-                    if (hero.Act("Block", 0.6f) || hero.Act("Cheer", 0.6f)) { sfx.Play("hit", 0.4f, 0.8f); return 0.35f; }
+                    if (hero.Act("Block", 0.6f) || hero.Act("Cheer", 0.6f)) { sfx.Play("block", 0.6f); return 0.35f; }
                     break;
                 default:
                     if (boss && hero.Act("Dodge_Backward", 0.6f)) return 0.3f;
@@ -882,7 +918,7 @@ namespace DungeonDraft
                 case "buff":
                     hero.Face(room + Vector3.forward * 0.15f - hero.transform.position);
                     if (id == "blacksmith" && hero.Sequence(("1H_Melee_Attack_Chop", 0.5f), ("1H_Melee_Attack_Chop", 0.5f)))
-                    { Fx.Burst(room + new Vector3(0.1f, 0.18f, 0f), "hit"); sfx.Play("hit", 0.6f, 1.4f); return 0.9f; }
+                    { Fx.Burst(room + new Vector3(0.1f, 0.18f, 0f), "hit"); sfx.Play("upgrade", 0.7f); return 0.9f; }
                     if (id == "shrine" && hero.Act("Spellcast_Raise", 1f)) { Fx.Burst(Mid(hero), "heal"); return 0.6f; }
                     if (id == "library" && hero.Act("Use_Item", 0.9f)) return 0.5f;
                     return hero.Act("Interact", 0.7f) ? 0.3f : 0f;

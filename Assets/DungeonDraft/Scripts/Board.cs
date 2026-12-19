@@ -150,6 +150,9 @@ namespace DungeonDraft
 
         public void Place(Vector2Int p, string id) { cells[p.x, p.y] = id; order.Add(p); }
 
+        /// <summary>Puts a different room in a placed cell (the path stays the same). Returns the old room's id.</summary>
+        public string Replace(Vector2Int p, string id) { string old = cells[p.x, p.y]; cells[p.x, p.y] = id; return old; }
+
         /// <summary>A room can go back to the hand if every other room still links to the entrance.</summary>
         public bool CanRemove(Vector2Int p)
         {

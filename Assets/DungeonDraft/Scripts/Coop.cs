@@ -118,7 +118,7 @@ namespace DungeonDraft
                 if (run != null && scr != Scr.End) EndRun(false); else ShowTitle();
             }
             // a placement the host never confirmed goes back to normal
-            if (coopPending != null && now - coopPendingAt > 6f) coopPending = null;
+            if (coopPending != null && now - coopPendingAt > 6f) { coopPending = null; coopSwapOld = null; }
         }
 
         void OnNet(string topic, string payload)
@@ -243,7 +243,7 @@ namespace DungeonDraft
         {
             cst = null;
             coopMyFloor = coopPlacedCount = coopBoardFloor = coopSentRun = coopSentCamp = coopLastWalk = 0;
-            coopPending = null; coopWaiting = false;
+            coopPending = null; coopSwapOld = null; coopBoardSig = null; coopWaiting = false;
             coopLastDown = 0f;
         }
 
@@ -322,7 +322,7 @@ namespace DungeonDraft
             coopMyFloor = cst.floor;
             coopBoardFloor = cst.floor;
             coopPlacedCount = 0;
-            coopPending = null;
+            coopPending = null; coopSwapOld = null; coopBoardSig = null;
             coopWaiting = false;
             board = cst.MakeBoard(run.BossId);
             Diorama.CurrentRun = run;
@@ -401,17 +401,57 @@ namespace DungeonDraft
             int me = MyIdx;
             int mine = 0;
             foreach (var c in cst.board) if (c.owner == me) mine++;
-            if (coopPending != null && mine > coopPlacedCount) { run.hand.Remove(coopPending); coopPending = null; sel = -1; }
+            if (coopPending != null && coopSwapOld == null && mine > coopPlacedCount) { run.hand.Remove(coopPending); coopPending = null; sel = -1; }
+            if (coopPending != null && coopSwapOld != null)
+                foreach (var c in cst.board)
+                    if (c.x == coopSwapCell.x && c.y == coopSwapCell.y && c.owner == me && c.card == coopPending)
+                    {
+                        // the host took the swap: the old room comes back into the hand where the new card was
+                        int i = run.hand.IndexOf(coopPending);
+                        if (i >= 0) run.hand[i] = coopSwapOld; else run.hand.Add(coopSwapOld);
+                        Toast(Db.Cards[coopSwapOld].name + " went back to your hand");
+                        coopPending = null; coopSwapOld = null; sel = -1;
+                        break;
+                    }
             coopPlacedCount = mine;
-            if (board.Count != cst.board.Count)
+            string sig = cst.BoardSig();
+            if (sig != coopBoardSig)
             {
-                bool someoneElse = cst.board.Count > 0 && cst.board[cst.board.Count - 1].owner != me;
+                bool someoneElse = cst.board.Count > 0 && cst.board[cst.board.Count - 1].owner != me && board.Count != cst.board.Count;
+                bool first = coopBoardSig == null;
+                coopBoardSig = sig;
                 board = cst.MakeBoard(run.BossId);
                 dio.SyncBoard(board);
                 RefreshPlan();
-                sfx.Play(someoneElse ? "card" : "place", 0.7f);
+                if (!first) sfx.Play(someoneElse ? "card" : "place", 0.7f);
             }
-            if (MyTurn && coopPending == null) sfx.Play("card", 0.3f, 1.4f);
+            // a soft tick when it becomes my turn (not on every state message)
+            bool myTurnNow = MyTurn && coopPending == null;
+            if (myTurnNow && !coopTurnWasMine) sfx.Play("select", 0.5f, 1.1f);
+            coopTurnWasMine = myTurnNow;
+        }
+        string coopBoardSig, coopSwapOld;
+        Vector2Int coopSwapCell;
+        bool coopTurnWasMine;
+
+        /// <summary>Co-op / duel: drop a card on one of your rooms to swap it; the host confirms.</summary>
+        void CoopSwap(int handIdx, Vector2Int cell)
+        {
+            if (cst.Duel)
+            {
+                if (!DuelBuilder) return;
+                SendUp(new CoopUp { t = "swap", card = run.hand[handIdx], x = cell.x, y = cell.y });
+                sfx.Play("swap");
+                return;
+            }
+            if (!MyTurn) { Toast(cst != null && MyIdx >= 0 && cst.players[MyIdx].done ? "You're done for this floor" : "Wait for your turn"); return; }
+            if (coopPending != null) return;
+            coopPending = run.hand[handIdx];
+            coopSwapOld = board.At(cell);
+            coopSwapCell = cell;
+            coopPendingAt = Time.unscaledTime;
+            SendUp(new CoopUp { t = "swap", card = coopPending, x = cell.x, y = cell.y });
+            sfx.Play("swap");
         }
 
         /// <summary>Co-op building: on your turn, send the placement; the host confirms it for everyone.</summary>
@@ -520,7 +560,9 @@ namespace DungeonDraft
 
         void DuelSync()
         {
-            bool changed = board.Count != cst.board.Count || run.hand.Count != cst.duelHand.Count;
+            string dsig = cst.BoardSig() + "|" + string.Join(",", cst.duelHand);
+            bool changed = dsig != coopBoardSig;
+            coopBoardSig = dsig;
             run.hand.Clear();
             run.hand.AddRange(cst.duelHand);
             coopPending = null;

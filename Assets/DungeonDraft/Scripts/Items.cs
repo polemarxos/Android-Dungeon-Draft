@@ -446,16 +446,17 @@ namespace DungeonDraft
             s.atk = Scale(b.atk, k); s.def = Scale(b.def, k); s.hp = Scale(b.hp, k); s.spd = b.spd;   // speed never scales
             if (b.fixedAx != null) foreach (var a in b.fixedAx) Apply(s, a);
             foreach (var a in it.ax) Apply(s, a);
-            // blacksmith upgrades: +1 to the item's main stat per level
+            // blacksmith upgrades: every good stat on the item grows 15% per level, at least +1 per level
+            // (speed only by the 15%, since a single point of SPD is worth a lot)
             if (it.up > 0)
-            {
-                switch (b.slot)
+                foreach (var key in Stats.Keys)
                 {
-                    case ItemSlot.Dagger: case ItemSlot.TwoHand: case ItemSlot.Book: case ItemSlot.Gloves: case ItemSlot.OneHand: case ItemSlot.Staff: s.atk += it.up; break;
-                    case ItemSlot.Head: case ItemSlot.Chest: case ItemSlot.Boots: case ItemSlot.Shield: s.def += it.up; break;
-                    default: s.hp += it.up * 3; break;
+                    int v = s.Get(key);
+                    if (v <= 0) continue;
+                    int grow = Mathf.RoundToInt(v * UpgradeStep * it.up);
+                    if (key != "spd") grow = Mathf.Max(grow, it.up);
+                    s.Add(key, grow);
                 }
-            }
             return s;
         }
 
@@ -635,8 +636,9 @@ namespace DungeonDraft
         static readonly int[] RarShards = { 1, 2, 4, 7, 12, 8 };
         public static int Shards(Item it) => RarShards[Mathf.Clamp(it.r, 0, 5)] + it.up;
 
-        public static int UpgradeCost(Item it) => Mathf.RoundToInt((10 + 6 * it.up) * (1f + 0.25f * Mathf.Min(it.r, 4)) * (1f + 0.05f * it.lv));
-        public static int RerollCost(Item it) => 3 + Mathf.Min(it.r, 4) * 2;
+        public const float UpgradeStep = 0.15f;
+        /// <summary>Shards for the next upgrade: 2, 4, 6, 8, 10 (×1.5 for epic, legendary and set items).</summary>
+        public static int UpgradeCost(Item it) => Mathf.RoundToInt(2 * (it.up + 1) * (it.r >= 3 ? 1.5f : 1f));
 
         /// <summary>The lines of an item card: stats, extras, special rule, set bonus.</summary>
         public static List<string> Lines(Item it)

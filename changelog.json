@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.7.0",
+    "changes": [
+      "New sound: real recorded effects (CC0 packs by Kenney) for swords, hits, blocks, footsteps, coins, chests, doors, traps and cards, with several versions of each so repeats don't sound the same.",
+      "Sounds come from where things happen (left or right) and get a light dungeon echo. New sounds for critical hits, blocks, chests, spikes, bridges, the boss intro, upgrades and salvaging.",
+      "Footsteps change with the floor: stone in the Crypt, wet in the Sewers, snow in the Ice Caves.",
+      "Background music for each act: the Crypt, the Sewers and the Ice Caves.",
+      "Music and Effects volume sliders in the menu (Settings on the title screen).",
+      "Cards are placed only by dragging them onto the board.",
+      "Drop a card on a room you already placed to swap them: the old room goes back to your hand. In Play together you can swap your own rooms; in a Duel the builder can swap any room.",
+      "The Blacksmith now takes shards from salvaging instead of gold: 2, 4, 6, 8 and 10 shards for +1 to +5 (×1.5 for epic, legendary and set items).",
+      "Each upgrade raises every stat on the item by 15% (at least +1 each; speed by the 15% only). The item window shows what the next upgrade gives.",
+      "Rerolling gear extras is removed.",
+      "Fixed: the 'your turn' tick in Play together played again on every update."
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-12-17",
     "changes": [

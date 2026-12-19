@@ -115,7 +115,7 @@ namespace DungeonDraft
         public int ver = 2;                     // save format; older runs (3-slot gear) can't be loaded
         public string mode = "normal";          // normal (30 floors), endless (no bottom), daily (one seed a day)
         public int daily;                       // daily run: yyyymmdd
-        public int shards;                      // from salvaging gear; reroll an item's extras
+        public int shards;                      // from salvaging gear; the Blacksmith's upgrades cost shards
         public bool phoenixUsed;
         public int poison;
         public int extraDraw;
@@ -402,29 +402,14 @@ namespace DungeonDraft
             bag.RemoveAt(i);
         }
 
-        /// <summary>Blacksmith at camp: +1 level for gold.</summary>
+        /// <summary>Blacksmith at camp: +1 level for shards (every stat on the item grows).</summary>
         public bool Upgrade(Item it)
         {
             if (it == null || it.Empty || it.up >= Items.MaxUpgrade) return false;
-            int cost = Price(Items.UpgradeCost(it));
-            if (gold < cost) return false;
-            gold -= cost;
-            it.up++;
-            ClampHp();
-            return true;
-        }
-
-        /// <summary>Spend shards to reroll one of an item's random extras.</summary>
-        public bool Reroll(Item it, int axIndex)
-        {
-            if (it == null || it.Empty || axIndex < 0 || axIndex >= it.ax.Count) return false;
-            int cost = Items.RerollCost(it);
+            int cost = Items.UpgradeCost(it);
             if (shards < cost) return false;
             shards -= cost;
-            string old = it.ax[axIndex];
-            string key = old.Substring(0, old.IndexOf(':'));
-            it.ax.RemoveAt(axIndex);
-            it.ax.Insert(axIndex, Items.RollAffix(it, new System.Random(seed + floor * 977 + shards * 31 + it.lv), key));
+            it.up++;
             ClampHp();
             return true;
         }

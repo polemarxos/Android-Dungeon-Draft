@@ -614,6 +614,7 @@ namespace DungeonDraft
         {
             act = Mathf.Clamp(act, 1, 3);
             RoomKit.Act = act;
+            Sfx.I?.SetAct(act);
             bool changed = act != Act;
             Act = act;
             switch (act)

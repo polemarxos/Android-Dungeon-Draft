@@ -46,6 +46,14 @@ namespace DungeonDraft
         public int Active { get { int n = 0; foreach (var p in players) if (!p.gone) n++; return n; } }
         public CoopPlayer Leader { get { var act = new List<CoopPlayer>(); foreach (var p in players) if (!p.gone) act.Add(p); return act.Count == 0 ? null : act[floor % act.Count]; } }
 
+        /// <summary>Changes whenever a room is placed or swapped.</summary>
+        public string BoardSig()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var c in board) sb.Append(c.x).Append(c.y).Append(c.card).Append(';');
+            return sb.ToString();
+        }
+
         public Board MakeBoard(string boss)
         {
             var b = new Board { boss = boss };
@@ -274,6 +282,18 @@ namespace DungeonDraft
                     st.duelHand.Remove(u.card);
                     break;
                 }
+                case "swap" when st.Duel:
+                {
+                    // the builder swaps a placed room for one in the rival's hand; the old room goes back to that hand
+                    if (st.phase != 1 || me != st.builder || !st.handIn || !st.duelHand.Contains(u.card ?? "")) return;
+                    int at = st.board.FindIndex(c => c.x == u.x && c.y == u.y);
+                    if (at < 0) return;
+                    string old = st.board[at].card;
+                    st.board[at].card = u.card;
+                    st.duelHand.Remove(u.card);
+                    st.duelHand.Add(old);
+                    break;
+                }
                 case "done" when st.Duel:
                     if (st.phase != 1 || me != st.builder || !st.handIn || (st.duelHand.Count > 0 && !st.GridFull)) return;
                     if (!st.MakeBoard(null).ReachesExit()) { st.note = "The path must reach the exit"; break; }
@@ -292,6 +312,16 @@ namespace DungeonDraft
                     var p = new Vector2Int(u.x, u.y);
                     if (!Db.Cards.ContainsKey(u.card ?? "") || !b.CanPlace(p)) { Broadcast(now); return; }
                     st.board.Add(new CoopPlace { x = u.x, y = u.y, owner = me, card = u.card });
+                    NextTurn();
+                    break;
+                }
+                case "swap":
+                {
+                    // swap one of your own rooms for a card from your hand; it counts as your turn
+                    if (st.phase != 1 || me != st.turn || st.players[me].done || !Db.Cards.ContainsKey(u.card ?? "")) return;
+                    int at = st.board.FindIndex(c => c.x == u.x && c.y == u.y);
+                    if (at < 0 || st.board[at].owner != me) { Broadcast(now); return; }
+                    st.board[at].card = u.card;
                     NextTurn();
                     break;
                 }

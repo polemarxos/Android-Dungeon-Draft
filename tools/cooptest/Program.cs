@@ -72,6 +72,8 @@ static class Program
         if (!sawOpen) Err("lobby never saw the open room");
         if (away && host.st.players.Any(p => p.gone)) Err("the player who went away was dropped");
         if (away && host.st.floor < 4 && host.st.phase != 4) Err("the game didn't go on after the player came back");
+        Console.WriteLine("swaps " + string.Join("/", bots.Select(b => b.swaps)) + ", refused-swap checks " + bots.Sum(b => b.badSwapsTried));
+        if (bots.Sum(b => b.swaps) == 0) Err("no room was swapped");
         foreach (var b in bots) { if (b.walks == 0) Err(b.name + " saw no walk"); if (b.errors.Count > 0) { errors += b.errors.Count; foreach (var e in b.errors) Console.WriteLine(b.name + ": " + e); } }
         int expectedWalks = bots.Min(b => b.walks);
         Console.WriteLine($"floors reached {host.st.floor}, phase {host.st.phase}, walks {string.Join("/", bots.Select(b => b.walks))}, events {host.lastWalk?.evs.Count}, party HP {string.Join(" ", host.st.players.Select(p => p.hp + "/" + p.max))}");
@@ -205,18 +207,37 @@ static class Program
                 run.DrawHand(meta);
                 myFloor = s.floor;
             }
+            // a confirmed swap: the new card leaves my hand and the old room comes back
+            if (s.phase == 1 && run != null && pending != null && swapOld != null)
+            {
+                var at = s.board.FirstOrDefault(c => c.x == swapCell.x && c.y == swapCell.y);
+                if (at != null && at.card == pending && at.owner == me)
+                {
+                    int i = run.hand.IndexOf(pending); if (i >= 0) run.hand[i] = swapOld;
+                    swaps++; pending = null; swapOld = null;
+                }
+                else if (s.turn != me) { pending = null; swapOld = null; }
+            }
             // confirmed placements leave my hand
-            if (s.phase == 1 && run != null && pending != null)
+            if (s.phase == 1 && run != null && pending != null && swapOld == null)
             {
                 int mine = s.board.Count(c => c.owner == me);
                 if (mine > placedCount) { run.hand.Remove(pending); placedCount = mine; pending = null; }
                 else if (s.turn != me) pending = null;
             }
             lastBoardSig = string.Join(";", s.board.Select(c => c.x + "," + c.y + c.card));
+            // the host must refuse a swap of someone else's room
+            if (badSwapLeft > 0 && s.phase == 1)
+            {
+                badSwapLeft--;
+                var at = s.board.FirstOrDefault(c => c.x == badCell.x && c.y == badCell.y);
+                if (at != null && at.card == badCard && at.owner != me && at.card != badOld) errors.Add("host let me swap someone else's room");
+            }
         }
 
         string pending; int placedCount; int boardFloor;
-        int handHalf = -1, runHalf = -1, campHalf = -1;
+        string swapOld; Vector2Int swapCell; public int swaps, badSwapsTried; int badSwapLeft; Vector2Int badCell; string badCard, badOld;
+        int handHalf = -1, runHalf = -1, campHalf = -1, duelSwapHalf = -1;
 
         void DuelState(CoopState s, int me)
         {
@@ -246,6 +267,15 @@ static class Program
                 lastAct = now;
                 var b = st.MakeBoard(null);
                 if (st.duelHand.Count == 0 || st.GridFull) { Send(new CoopUp { t = b.ReachesExit() ? "done" : "undo" }); return; }
+                // one swap per build: a placed room for a card from the rival's hand
+                if (duelSwapHalf != st.half && st.board.Count >= 2 && st.duelHand.Count > 0)
+                {
+                    duelSwapHalf = st.half;
+                    var c0 = st.board[0];
+                    Send(new CoopUp { t = "swap", card = st.duelHand[0], x = c0.x, y = c0.y });
+                    swaps++;
+                    return;
+                }
                 // put monsters on a winding path, everything else off to the side
                 var path = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3) };
                 var side = new[] { new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
@@ -310,6 +340,24 @@ static class Program
                 var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
                 bool curses = run.hand.Any(c => Db.Cards[c].type == CardType.Curse);
                 if (run.hand.Count == 0 || (b.ReachesExit() && !curses && rng.Next(3) == 0)) { Send(new CoopUp { t = "done" }); return; }
+                // now and then swap one of my own rooms for a hand card
+                var minePlaced = st.board.Where(c => c.owner == me).ToList();
+                if (minePlaced.Count > 0 && run.hand.Count > 0 && rng.Next(4) == 0)
+                {
+                    var c0 = minePlaced[rng.Next(minePlaced.Count)];
+                    var card = run.hand[rng.Next(run.hand.Count)];
+                    pending = card; swapOld = c0.card; swapCell = new Vector2Int(c0.x, c0.y);
+                    Send(new CoopUp { t = "swap", card = card, x = c0.x, y = c0.y });
+                    return;
+                }
+                // once, try to swap someone else's room: the host must refuse it
+                var theirs = st.board.FirstOrDefault(c => c.owner != me);
+                if (theirs != null && badSwapsTried == 0 && run.hand.Count > 0)
+                {
+                    badSwapsTried++;
+                    badCell = new Vector2Int(theirs.x, theirs.y); badCard = run.hand[0]; badOld = theirs.card; badSwapLeft = 3;
+                    Send(new CoopUp { t = "swap", card = run.hand[0], x = theirs.x, y = theirs.y });
+                }
                 foreach (var p in spots)
                     if (b.CanPlace(p))
                     {
