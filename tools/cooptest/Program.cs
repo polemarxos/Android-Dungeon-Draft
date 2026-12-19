@@ -355,15 +355,13 @@ static class Program
                 if (run.hand.Count == 0 || (b.ReachesExit() && !curses && rng.Next(3) == 0)) { Send(new CoopUp { t = "done" }); return; }
                 // now and then take one of my own rooms back (only if the rest stays linked)
                 var minePlaced = st.board.Where(c => c.owner == me).ToList();
-                if (takeCard == null && minePlaced.Count > 0 && rng.Next(6) == 0)
+                var removable = minePlaced.Where(c => b.CanRemove(new Vector2Int(c.x, c.y))).ToList();
+                if (takeCard == null && removable.Count > 0 && rng.Next(3) == 0)
                 {
-                    var tb = minePlaced[rng.Next(minePlaced.Count)];
-                    if (b.CanRemove(new Vector2Int(tb.x, tb.y)))
-                    {
-                        takeCard = tb.card; takeCell = new Vector2Int(tb.x, tb.y);
-                        Send(new CoopUp { t = "take", x = tb.x, y = tb.y });
-                        return;
-                    }
+                    var tb = removable[rng.Next(removable.Count)];
+                    takeCard = tb.card; takeCell = new Vector2Int(tb.x, tb.y);
+                    Send(new CoopUp { t = "take", x = tb.x, y = tb.y });
+                    return;
                 }
                 // now and then swap one of my own rooms for a hand card
                 if (minePlaced.Count > 0 && run.hand.Count > 0 && rng.Next(4) == 0)
