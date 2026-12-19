@@ -20,6 +20,7 @@ static class Program
         if (args.Length > 0) Host = args[0];
         if (args.Length > 1) Port = int.Parse(args[1]);
         int floors = args.Length > 2 ? int.Parse(args[2]) : 6;
+        if (args.Length > 3 && args[3] == "cloud") { CloudTest(); return; }
         bool duel = args.Length > 3 && args[3] == "duel";
         bool away = args.Length > 3 && args[3] == "away";
         var code = CoopNet.NewCode(new System.Random()) ;
@@ -99,6 +100,31 @@ static class Program
     static void Err(string s) { errors++; Console.WriteLine("ERROR " + s); }
 
     /// <summary>Plays Dailies with a simple bot, records them like the game does, and checks the replay: honest scores pass, edited ones fail.</summary>
+    /// <summary>Cloud save round trip on the real broker: one phone posts a retained save, a "new phone" finds it by code.</summary>
+    static void CloudTest()
+    {
+        string code = "TEST" + new System.Random().Next(100000, 999999);
+        string topic = CoopNet.Root + "save/" + code;
+        string body = "{\"v\":1,\"meta\":\"{\\\"souls\\\":240}\",\"souls\":240,\"runs\":17}";
+        var a = new MiniMqtt { Host = Host, Port = Port };
+        if (!a.Connect()) { Console.WriteLine("CLOUD TEST FAILED: connect " + a.error); Environment.Exit(1); }
+        a.Publish(topic, body, true);
+        Thread.Sleep(800);
+        a.Close();
+        var b = new MiniMqtt { Host = Host, Port = Port };
+        if (!b.Connect()) { Console.WriteLine("CLOUD TEST FAILED: connect 2"); Environment.Exit(1); }
+        b.Subscribe(topic);
+        string got = null;
+        var until = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < until && got == null) { if (b.Poll(out var t, out var p) && t == topic) got = p; else Thread.Sleep(50); }
+        // clean up the test save (empty retained message removes it)
+        b.Publish(topic, "", true);
+        Thread.Sleep(300);
+        b.Close();
+        if (got != body) { Console.WriteLine("CLOUD TEST FAILED: got " + (got ?? "nothing")); Environment.Exit(1); }
+        Console.WriteLine("CLOUD TEST OK (" + body.Length + " bytes, code " + code + ")");
+    }
+
     static void DailyCheck()
     {
         int pass = 0, fail = 0, caught = 0, tampered = 0;

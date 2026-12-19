@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.8.0",
+    "date": "2026-12-19",
+    "changes": [
+      "Cloud save: your progress, the run in progress, your name and settings are saved online by themselves a few seconds after every change. Menu > Cloud save shows your 10-character code; type it on another phone to get everything back.",
+      "Fixed: on the title screen the menu was too short and Close covered 'How to play'. The menu now fits its buttons everywhere."
+    ]
+  },
+  {
     "version": "0.7.1",
     "date": "2026-12-19",
     "changes": [

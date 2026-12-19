@@ -415,7 +415,7 @@ namespace DungeonDraft
             if (deckView) DrawDeck();
             if (gearPopPack >= 0 || gearPopSlot >= 0) DrawGearPop();
             if (confirmQuit) DrawMenu();
-            if (settings) DrawSettings();
+            if (settings) { if (cloudOpen) DrawCloud(); else DrawSettings(); }
             if (help) DrawHelp();
             DrawRoomGhost();
             DrawZoom();
@@ -1766,7 +1766,9 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- menus
         void DrawSettings()
         {
-            Rect m = Modal((run != null ? 102f : 80f) + (coop ? 10f : 0f));
+            // the box fits its rows: title, two sliders, the buttons, Close
+            int rows = 5 + (run != null && scr != Scr.Walk ? 2 : 0);   // walk speed, graphics, camera, how to play, voice or cloud save
+            Rect m = Modal(12f + 20f + rows * 10f + 13f);
             float y = m.y + 3f * U;
             Txt(new Rect(m.x, y, m.width, 7f * U), "MENU", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
             y += 9f * U;
@@ -1785,6 +1787,11 @@ namespace DungeonDraft
             y += 10f * U;
             if (Button(new Rect(x, y, w, 8.5f * U), "How to play", Btn.Normal)) { settings = false; help = true; helpPage = 0; }
             y += 10f * U;
+            if (!coop)
+            {
+                if (Button(new Rect(x, y, w, 8.5f * U), "Cloud save", Btn.Normal)) { cloudOpen = true; cloudStatus = null; cloudFound = null; meta.Save(); CloudUpload(false); }
+                y += 10f * U;
+            }
             if (run != null && scr != Scr.Walk)
             {
                 if (Button(new Rect(x, y, w, 8.5f * U), "Save and exit to title", Btn.Normal)) { run.Save(); settings = false; ShowTitle(); return; }

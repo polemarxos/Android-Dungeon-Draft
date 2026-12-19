@@ -124,6 +124,7 @@ namespace DungeonDraft
 
         void OnNet(string topic, string payload)
         {
+            if (CloudOnNet(topic, payload)) return;
             if (topic.StartsWith(CoopNet.Root + "open/"))
             {
                 string code = topic.Substring((CoopNet.Root + "open/").Length);

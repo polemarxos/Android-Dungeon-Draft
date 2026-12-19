@@ -34,3 +34,8 @@ jobs:
           cd tools/cooptest
           dotnet run -c Release -- dailycheck 2>&1 | grep -v "warning" | tee daily.log
           grep -q "DAILY CHECK OK" daily.log
+      - name: Cloud save round trip (real broker)
+        run: |
+          cd tools/cooptest
+          dotnet run -c Release -- boardgamesagk.duckdns.org 1884 1 cloud 2>&1 | grep -v "warning" | tee cloud.log
+          grep -q "CLOUD TEST OK" cloud.log

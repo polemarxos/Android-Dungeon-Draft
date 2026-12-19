@@ -6,6 +6,9 @@ namespace DungeonDraft
 {
     /// <summary>Progress kept between runs: Souls, unlocks, records.</summary>
     [Serializable]
+    /// <summary>Told whenever progress or the run is saved (the cloud save listens).</summary>
+    public static class SaveHook { public static Action Changed; }
+
     public class Meta
     {
         public int souls;
@@ -95,7 +98,7 @@ namespace DungeonDraft
             fresh.Migrate();
             return fresh;
         }
-        public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
+        public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); SaveHook.Changed?.Invoke(); }
 
         public bool CardAvailable(CardDef c)
         {
@@ -296,8 +299,8 @@ namespace DungeonDraft
             catch (Exception e) { Debug.LogWarning("[DungeonDraft] run load failed: " + e.Message); }
             return null;
         }
-        public void Save() { if (mode == "coop") return; PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
-        public static void Clear() { PlayerPrefs.DeleteKey(Key); PlayerPrefs.Save(); }
+        public void Save() { if (mode == "coop") return; PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); SaveHook.Changed?.Invoke(); }
+        public static void Clear() { PlayerPrefs.DeleteKey(Key); PlayerPrefs.Save(); SaveHook.Changed?.Invoke(); }
 
         /// <summary>Gives XP; returns the number of levels gained.</summary>
         public int AddXp(int amount)

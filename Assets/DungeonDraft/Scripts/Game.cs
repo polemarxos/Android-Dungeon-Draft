@@ -100,6 +100,7 @@ namespace DungeonDraft
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             Input.multiTouchEnabled = false;
+            CloudInit();
             meta = Meta.Load();
             Fx.High = meta.gfx == 0 ? AutoHigh() : meta.gfx == 2;
             dio = gameObject.AddComponent<Diorama>();
@@ -121,6 +122,7 @@ namespace DungeonDraft
             {
                 meta.Save();
                 if (run != null && scr != Scr.Walk) run.Save();
+                CloudUpload(false);
             }
             else CoopResume();
         }
@@ -398,6 +400,7 @@ namespace DungeonDraft
                 dio.SetPulse(roomInfo, new Color(0.55f, 0.85f, 1f, 0.85f));
             }
             CoopUpdate();
+            CloudUpdate();
             VoiceUpdate();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
             Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
@@ -426,6 +429,7 @@ namespace DungeonDraft
             if (help) { help = false; return; }
             if (gearPopPack >= 0 || gearPopSlot >= 0) { gearPopPack = gearPopSlot = -1; return; }
             if (deckView) { deckView = false; deckRemove = false; return; }
+            if (settings && cloudOpen) { cloudOpen = false; cloudFound = null; return; }
             if (settings) { settings = false; return; }
             if (confirmQuit) { confirmQuit = false; return; }
             switch (scr)

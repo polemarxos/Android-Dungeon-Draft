@@ -139,6 +139,17 @@ namespace DungeonDraft
             help = true; helpPage = 0;
             yield return Shot("help");
             help = false;
+            // the menu on the title screen, and the cloud save window
+            settings = true;
+            yield return Shot("menu_title", 0.4f);
+            cloudOpen = true;
+            yield return Shot("cloud", 0.4f);
+            cloudInput = "K7Q2MX9P4R";
+            cloudFound = new CloudData { souls = 240, runs = 17, best = 30, name = "Nikos", t = CoopNet.Now - 7200, meta = "{}" };
+            yield return Shot("cloud_restore", 0.4f);
+            cloudFound = null; cloudInput = ""; cloudOpen = false; settings = false;
+            if (CleanCode("k7q2-mx9p 4r") != "K7Q2MX9P4R") Fail("cloud code cleaning: " + CleanCode("k7q2-mx9p 4r"));
+            if (CloudCode.Length != 10) Fail("cloud code length");
             scr = Scr.Heroes;
             yield return Shot("heroes");
             scr = Scr.Unlocks;
