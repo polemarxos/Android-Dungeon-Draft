@@ -311,7 +311,7 @@ namespace DungeonDraft
 
         void DrawCloud()
         {
-            float h = cloudFound != null ? 78f : cloudUi == "create" || cloudUi == "recover" ? 104f : cloudUi == "signin" ? 88f : cloudUi == "key" ? 84f : SignedIn ? 72f : 66f;
+            float h = cloudFound != null ? 64f : cloudUi == "create" ? 86f : cloudUi == "recover" ? 99f : cloudUi == "signin" ? 82f : cloudUi == "key" ? 62f : SignedIn ? 72f : 66f;
             Rect m = Modal(h);
             float y = m.y + 3f * U;
             float x = m.x + 5f * U, w = m.width - 10f * U;
