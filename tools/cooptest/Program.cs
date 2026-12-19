@@ -222,7 +222,7 @@ static class Program
             // a confirmed take-back: the room is gone from the board and comes back to my hand
             if (s.phase == 1 && run != null && takeCard != null)
             {
-                if (!s.board.Any(c => c.x == takeCell.x && c.y == takeCell.y)) { run.hand.Add(takeCard); takes++; takeCard = null; }
+                if (!s.board.Any(c => c.x == takeCell.x && c.y == takeCell.y)) { run.hand.Add(takeCard); takes++; takeCard = null; placedCount = s.board.Count(c => c.owner == me); }
                 else if (s.turn != me) takeCard = null;
             }
             // confirmed placements leave my hand
