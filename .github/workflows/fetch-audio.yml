@@ -19,7 +19,8 @@ jobs:
           while read -r p; do
             [ -z "$p" ] && continue
             page=$(curl -sL -A "Mozilla/5.0" "https://kenney.nl/assets/$p")
-            echo "$page" | grep -ioE '(href|data-[a-z-]+)="[^"]*(zip|download)[^"]*"' | head -5
+            echo "page bytes: ${#page}"; echo "$page" | head -c 300; echo
+            echo "$page" | grep -ioE '[^" ]*(\.zip|download)[^" ]*' | sort -u | head -15
             url=$(echo "$page" | grep -oE '(https://kenney\.nl)?/media/pages/assets/[^"]+\.zip' | head -1)
             case "$url" in /*) url="https://kenney.nl$url";; esac
             echo "$p -> $url"
