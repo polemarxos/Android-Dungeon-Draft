@@ -51,11 +51,15 @@ namespace DungeonDraft
             // world sounds share a light stone-room echo; interface sounds stay dry
             var w = new GameObject("World");
             w.transform.SetParent(transform, false);
+            // (audio filters can't be added when the device has no sound output, e.g. the CI tour: then no echo)
             var rv = w.AddComponent<AudioReverbFilter>();
-            rv.reverbPreset = AudioReverbPreset.User;
-            rv.dryLevel = 0f; rv.room = -1400f; rv.roomHF = -900f; rv.decayTime = 1.1f; rv.decayHFRatio = 0.5f;
-            rv.reflectionsLevel = -1200f; rv.reflectionsDelay = 0.012f; rv.reverbLevel = -700f; rv.reverbDelay = 0.025f;
-            rv.diffusion = 80f; rv.density = 80f;
+            if (rv != null)
+            {
+                rv.reverbPreset = AudioReverbPreset.User;
+                rv.dryLevel = 0f; rv.room = -1400f; rv.roomHF = -900f; rv.decayTime = 1.1f; rv.decayHFRatio = 0.5f;
+                rv.reflectionsLevel = -1200f; rv.reflectionsDelay = 0.012f; rv.reverbLevel = -700f; rv.reverbDelay = 0.025f;
+                rv.diffusion = 80f; rv.density = 80f;
+            }
             for (int i = 0; i < 14; i++) world.Add(Voice(w));
             var u = new GameObject("UI");
             u.transform.SetParent(transform, false);
@@ -185,6 +189,7 @@ namespace DungeonDraft
         void Emit(AudioClip clip, float vol, float pitch, float pan, bool isUi)
         {
             var pool = isUi ? ui : world;
+            if (pool.Count == 0 || clip == null) return;
             AudioSource best = null; float bestT = -1f;
             foreach (var v in pool)
             {
@@ -193,6 +198,7 @@ namespace DungeonDraft
                 float k = v.clip != null && v.clip.length > 0f ? v.time / v.clip.length : 1f;
                 if (k > bestT) { bestT = k; best = v; }
             }
+            if (best == null) return;
             best.Stop();
             best.clip = clip;
             best.pitch = pitch;
@@ -237,6 +243,7 @@ namespace DungeonDraft
 
         void Update()
         {
+            if (music == null || musicB == null) return;
             float target = on ? MusicVol * (inRun ? 0.55f : 0.42f) : 0f;
             float dt = Time.unscaledDeltaTime;
             music.volume = Mathf.MoveTowards(music.volume, target, dt * 0.35f);
