@@ -19,9 +19,10 @@ jobs:
           while read -r p; do
             [ -z "$p" ] && continue
             page=$(curl -sL -A "Mozilla/5.0" "https://kenney.nl/assets/$p")
-            echo "page bytes: ${#page}"; echo "$page" | head -c 300; echo
-            echo "$page" | grep -ioE '[^" ]*(\.zip|download)[^" ]*' | sort -u | head -15
-            url=$(echo "$page" | grep -oE '(https://kenney\.nl)?/media/pages/assets/[^"]+\.zip' | head -1)
+            id=$(echo "$page" | grep -oE "data-download-id='[0-9a-f]+'" | head -1 | grep -oE "[0-9a-f]{8,}")
+            echo "id $id"; echo "$page" | grep -n -A12 "download-link" | head -30
+            resp=$(curl -sL -A "Mozilla/5.0" -H "X-Requested-With: XMLHttpRequest" "https://kenney.nl/download-link/$id"); echo "resp: ${resp:0:300}"
+            url=$(echo "$resp" | grep -oE 'https?:[^"]+\.zip' | head -1 | sed 's#\\/#/#g')
             case "$url" in /*) url="https://kenney.nl$url";; esac
             echo "$p -> $url"
             [ -z "$url" ] && { echo "no zip link for $p"; continue; }
