@@ -3,7 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main, rpg-gear]
-    paths-ignore: ['hub/**', '**.md']
+    paths-ignore: ['hub/**', '**.md', 'tools/audio/**', '.github/workflows/fetch-audio.yml']
   workflow_dispatch:
 
 permissions:

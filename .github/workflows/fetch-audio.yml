@@ -18,7 +18,10 @@ jobs:
           mkdir -p packs
           while read -r p; do
             [ -z "$p" ] && continue
-            url=$(curl -sL "https://kenney.nl/assets/$p" | grep -oE 'https://kenney.nl/media/pages/assets/[^"]+\.zip' | head -1)
+            page=$(curl -sL -A "Mozilla/5.0" "https://kenney.nl/assets/$p")
+            echo "$page" | grep -ioE '(href|data-[a-z-]+)="[^"]*(zip|download)[^"]*"' | head -5
+            url=$(echo "$page" | grep -oE '(https://kenney\.nl)?/media/pages/assets/[^"]+\.zip' | head -1)
+            case "$url" in /*) url="https://kenney.nl$url";; esac
             echo "$p -> $url"
             [ -z "$url" ] && { echo "no zip link for $p"; continue; }
             curl -sL "$url" -o "packs/$p.zip"
