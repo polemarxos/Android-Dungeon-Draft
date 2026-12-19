@@ -429,7 +429,7 @@ namespace DungeonDraft
             if (help) { help = false; return; }
             if (gearPopPack >= 0 || gearPopSlot >= 0) { gearPopPack = gearPopSlot = -1; return; }
             if (deckView) { deckView = false; deckRemove = false; return; }
-            if (settings && cloudOpen) { cloudOpen = false; cloudFound = null; return; }
+            if (settings && cloudOpen) { if (cloudUi != "" && cloudFound == null && !cloudBusy) cloudUi = ""; else if (!cloudBusy) { cloudOpen = false; cloudFound = null; } return; }
             if (settings) { settings = false; return; }
             if (confirmQuit) { confirmQuit = false; return; }
             switch (scr)

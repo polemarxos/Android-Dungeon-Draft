@@ -139,17 +139,39 @@ namespace DungeonDraft
             help = true; helpPage = 0;
             yield return Shot("help");
             help = false;
-            // the menu on the title screen, and the cloud save window
+            // the menu on the title screen, and the cloud save (account) screens
             settings = true;
             yield return Shot("menu_title", 0.4f);
             cloudOpen = true;
             yield return Shot("cloud", 0.4f);
-            cloudInput = "K7Q2MX9P4R";
+            cloudUi = "create"; cloudUser = "nikos"; cloudPass = cloudPass2 = "secret1";
+            yield return Shot("cloud_create", 0.4f);
+            cloudUi = "key"; cloudRecoveryShown = CloudCrypto.NewRecoveryKey();
+            yield return Shot("cloud_key", 0.4f);
+            cloudUi = ""; cloudRecoveryShown = null; cloudPass = cloudPass2 = "";
+            PlayerPrefs.SetString("dd_acct_user", "nikos"); PlayerPrefs.SetString("dd_acct_key", System.Convert.ToBase64String(new byte[32]));
+            PlayerPrefs.SetString("dd_cloud_at", (CoopNet.Now - 120).ToString());
+            yield return Shot("cloud_signed_in", 0.4f);
             cloudFound = new CloudData { souls = 240, runs = 17, best = 30, name = "Nikos", t = CoopNet.Now - 7200, meta = "{}" };
             yield return Shot("cloud_restore", 0.4f);
-            cloudFound = null; cloudInput = ""; cloudOpen = false; settings = false;
-            if (CleanCode("k7q2-mx9p 4r") != "K7Q2MX9P4R") Fail("cloud code cleaning: " + CleanCode("k7q2-mx9p 4r"));
-            if (CloudCode.Length != 10) Fail("cloud code length");
+            cloudFound = null; cloudOpen = false; settings = false;
+            SetAccount(null, null);
+            // account crypto on this runtime: create, sign in, wrong password, recovery
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var acct = CloudCrypto.Create("secret1", out var k1, out var rk);
+                long tCreate = sw.ElapsedMilliseconds; sw.Restart();
+                var k2 = CloudCrypto.SignIn(acct, "secret1");
+                long tSign = sw.ElapsedMilliseconds;
+                var bad = CloudCrypto.SignIn(acct, "secret2");
+                var acct2 = CloudCrypto.Recover(acct, rk.ToLowerInvariant(), "newpass", out var k3);
+                var k4 = acct2 != null ? CloudCrypto.SignIn(acct2, "newpass") : null;
+                string sealedText = CloudCrypto.SealText(k1, "hello");
+                bool ok = k2 != null && System.Convert.ToBase64String(k2) == System.Convert.ToBase64String(k1) && bad == null && k3 != null && k4 != null
+                    && System.Convert.ToBase64String(k4) == System.Convert.ToBase64String(k1) && CloudCrypto.OpenText(k1, sealedText) == "hello" && CloudCrypto.OpenText(new byte[32], sealedText) == null;
+                Debug.Log("[DungeonDraft] cloud crypto: create " + tCreate + " ms, sign in " + tSign + " ms, ok " + ok);
+                if (!ok) Fail("cloud account crypto");
+            }
             scr = Scr.Heroes;
             yield return Shot("heroes");
             scr = Scr.Unlocks;

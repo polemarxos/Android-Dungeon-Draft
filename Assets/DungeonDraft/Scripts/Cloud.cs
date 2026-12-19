@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 
 namespace DungeonDraft
 {
     /// <summary>
-    /// Cloud save (like Endless Highway Dodge): everything the game keeps — progress, the run in progress,
-    /// name and settings — is posted retained to bg/dungeondraft/v1/save/&lt;CODE&gt; on the board-games server,
-    /// a few seconds after a change and when the app goes to the background. Another phone restores it by
-    /// typing the 10-character code. Only game data and the player name are in it.
+    /// Cloud save with an account (username + password, recovery key shown once). Everything the game keeps —
+    /// progress, the run in progress, name and settings — is sealed with the account's data key and posted
+    /// retained to bg/dungeondraft/v1/save/&lt;id&gt; a few seconds after a change and when the app goes to the
+    /// background. The password never leaves the phone. See CloudCrypto for the account record.
     /// </summary>
     public partial class Game
     {
@@ -23,49 +25,101 @@ namespace DungeonDraft
             public int souls, runs, best, wins;       // shown before a restore
         }
 
-        const string CloudAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O, 1/I
+        [Serializable] class CloudBlob { public int v = 1; public long t; public string s; }
+
         static bool cloudDirty;
         /// <summary>Called whenever the progress or the run is saved.</summary>
         public static void CloudDirty() => cloudDirty = true;
-
         void CloudInit() { SaveHook.Changed = CloudDirty; }
 
         float cloudDirtyAt;
         string cloudLastBody;
-        bool cloudOpen, cloudSaving;
-        string cloudInput = "", cloudStatus;
-        string cloudWant;          // code being looked up
-        float cloudWantUntil;
-        CloudData cloudFound;      // waiting for "Replace?"
+        bool cloudOpen, cloudSaving, cloudBusy;
+        string cloudUi = "";           // "", create, signin, recover, key
+        string cloudUser = "", cloudPass = "", cloudPass2 = "", cloudRec = "", cloudStatus, cloudRecoveryShown;
+        CloudData cloudFound;          // waiting for "Replace?" after signing in
+        string cloudPendUser; byte[] cloudPendKey;
         bool CloudOff => shotDir != null || coopLoop;
 
-        static string CloudCode
+        // signed-in account (kept on this phone)
+        static string AcctUser => PlayerPrefs.GetString("dd_acct_user", "");
+        static byte[] AcctKey { get { try { var s = PlayerPrefs.GetString("dd_acct_key", ""); return s.Length > 0 ? Convert.FromBase64String(s) : null; } catch { return null; } } }
+        static bool SignedIn => AcctUser.Length > 0 && AcctKey != null;
+        static string AcctTopic(string user) => CoopNet.Root + "acct/" + CloudCrypto.UserId(user);
+        static string SaveTopic(string user) => CoopNet.Root + "save/" + CloudCrypto.UserId(user);
+
+        void SetAccount(string user, byte[] key)
         {
-            get
+            if (user == null) { PlayerPrefs.DeleteKey("dd_acct_user"); PlayerPrefs.DeleteKey("dd_acct_key"); PlayerPrefs.DeleteKey("dd_cloud_at"); }
+            else { PlayerPrefs.SetString("dd_acct_user", user); PlayerPrefs.SetString("dd_acct_key", Convert.ToBase64String(key)); }
+            PlayerPrefs.Save();
+            cloudLastBody = null;
+        }
+
+        // ---------------------------------------------------------------- background work and lookups
+        readonly System.Collections.Concurrent.ConcurrentQueue<Action> cloudMain = new System.Collections.Concurrent.ConcurrentQueue<Action>();
+
+        /// <summary>Runs slow key stretching off the main thread; the returned action runs back on the main thread.</summary>
+        void CloudWork(Func<Action> work)
+        {
+            cloudBusy = true;
+            new Thread(() =>
             {
-                string c = PlayerPrefs.GetString("dd_cloud_code", "");
-                if (c.Length != 10)
-                {
-                    var rnd = new System.Random(Guid.NewGuid().GetHashCode());
-                    var ch = new char[10];
-                    for (int i = 0; i < 10; i++) ch[i] = CloudAlphabet[rnd.Next(CloudAlphabet.Length)];
-                    c = new string(ch);
-                    PlayerPrefs.SetString("dd_cloud_code", c); PlayerPrefs.Save();
-                }
-                return c;
-            }
+                Action done;
+                try { done = work(); }
+                catch (Exception e) { string m = e.Message; done = () => cloudStatus = "Something went wrong: " + m; }
+                cloudMain.Enqueue(() => { cloudBusy = false; done?.Invoke(); });
+            }) { IsBackground = true }.Start();
         }
 
-        static string ShowCode(string c) => c.Length == 10 ? c.Substring(0, 4) + "-" + c.Substring(4) : c;
-        /// <summary>Keeps only the code's letters and digits (spaces, dashes and lowercase are fine to type).</summary>
-        static string CleanCode(string s)
+        class CloudFetchReq { public string topic; public float until; public Action<string> done; }
+        readonly List<CloudFetchReq> cloudFetches = new List<CloudFetchReq>();
+
+        /// <summary>Reads one retained message; done(null) if there is none. fail() if the server can't be reached.</summary>
+        void CloudFetch(string topic, float seconds, Action<string> done, Action fail)
         {
-            var sb = new System.Text.StringBuilder();
-            foreach (char ch in (s ?? "").ToUpperInvariant()) if (CloudAlphabet.IndexOf(ch) >= 0 && sb.Length < 10) sb.Append(ch);
-            return sb.ToString();
+            cloudBusy = true;
+            void Go()
+            {
+                cloudFetches.Add(new CloudFetchReq { topic = topic, until = Time.unscaledTime + seconds, done = p => { cloudBusy = false; done(p); } });
+                net.Subscribe(topic);
+            }
+            if (net != null && net.Connected) { Go(); return; }
+            EnsureNet(() => { if (net != null && net.Connected) Go(); else { cloudBusy = false; fail(); } });
         }
-        static string CloudTopic(string code) => CoopNet.Root + "save/" + code;
 
+        void CloudUpdate()
+        {
+            while (cloudMain.TryDequeue(out var a)) a();
+            if (CloudOff) return;
+            float now = Time.unscaledTime;
+            if (cloudDirty) { cloudDirty = false; cloudDirtyAt = now; }
+            if (cloudDirtyAt > 0f && now - cloudDirtyAt > 8f) { cloudDirtyAt = 0f; CloudUpload(false); }
+            for (int i = cloudFetches.Count - 1; i >= 0; i--)
+                if (now > cloudFetches[i].until)
+                {
+                    var f = cloudFetches[i]; cloudFetches.RemoveAt(i);
+                    net?.Unsubscribe(f.topic);
+                    f.done(null);
+                }
+        }
+
+        /// <summary>From OnNet: a retained account or save arrived for a lookup.</summary>
+        bool CloudOnNet(string topic, string payload)
+        {
+            if (!topic.StartsWith(CoopNet.Root + "save/") && !topic.StartsWith(CoopNet.Root + "acct/")) return false;
+            for (int i = 0; i < cloudFetches.Count; i++)
+                if (cloudFetches[i].topic == topic)
+                {
+                    var f = cloudFetches[i]; cloudFetches.RemoveAt(i);
+                    net.Unsubscribe(topic);
+                    f.done(string.IsNullOrEmpty(payload) ? null : payload);
+                    break;
+                }
+            return true;
+        }
+
+        // ---------------------------------------------------------------- saving
         CloudData CloudBuild()
         {
             var d = new CloudData
@@ -80,34 +134,21 @@ namespace DungeonDraft
                 music = sfx != null ? sfx.MusicVol : -1f,
                 sfx = sfx != null ? sfx.SfxVol : -1f,
             };
-            if (meta != null) { d.souls = meta.souls; d.runs = meta.runs; d.best = meta.maxFloor > 0 ? meta.maxFloor : meta.bestFloor; d.wins = meta.wins; }
+            if (meta != null) { d.souls = meta.souls; d.runs = meta.runs; d.best = Mathf.Max(meta.maxFloor, meta.bestFloor); d.wins = meta.wins; }
             return d;
         }
 
-        void CloudUpdate()
-        {
-            if (CloudOff) return;
-            float now = Time.unscaledTime;
-            if (cloudDirty) { cloudDirty = false; cloudDirtyAt = now; }
-            if (cloudDirtyAt > 0f && now - cloudDirtyAt > 8f) { cloudDirtyAt = 0f; CloudUpload(false); }
-            if (cloudWant != null && now > cloudWantUntil)
-            {
-                net?.Unsubscribe(CloudTopic(cloudWant));
-                cloudStatus = "No save found for " + ShowCode(cloudWant) + ". Check the code.";
-                cloudWant = null;
-            }
-        }
-
-        /// <summary>Posts the save if it changed. During online play it waits, so it never gets in the way of the game's connection.</summary>
+        /// <summary>Posts the sealed save if it changed. During online play it waits, so it never gets in the way of the game's connection.</summary>
         void CloudUpload(bool force)
         {
-            if (CloudOff) return;
+            if (CloudOff || !SignedIn) return;
             var d = CloudBuild();
             string body = d.meta + "|" + d.run + "|" + d.name + "|" + d.music + "|" + d.sfx + "|" + d.voice + "|" + d.coopHero;
             if (!force && body == cloudLastBody) return;
             d.t = CoopNet.Now;
-            string json = JsonUtility.ToJson(d);
-            string topic = CloudTopic(CloudCode);
+            var blob = new CloudBlob { t = d.t, s = CloudCrypto.SealText(AcctKey, JsonUtility.ToJson(d)) };
+            string json = JsonUtility.ToJson(blob);
+            string topic = SaveTopic(AcctUser);
             void Send()
             {
                 net.Publish(topic, json, true);
@@ -121,35 +162,111 @@ namespace DungeonDraft
             EnsureNet(() => { if (net != null && net.Connected) Send(); else cloudSaving = false; });
         }
 
-        void CloudLookup(string code)
+        // ---------------------------------------------------------------- account actions
+        void CloudCreate()
         {
-            cloudFound = null;
-            if (code.Length != 10) { cloudStatus = "A code has 10 letters and digits."; return; }
-            if (code == CloudCode) { cloudStatus = "That's this phone's own code."; return; }
-            cloudWant = code;
-            cloudWantUntil = Time.unscaledTime + 9f;
-            cloudStatus = "Looking for the save…";
-            EnsureNet(() => { if (net != null && net.Connected) net.Subscribe(CloudTopic(code)); else { cloudStatus = "Can't reach the server. Check your internet."; cloudWant = null; } });
+            string user = CloudCrypto.CleanUser(cloudUser), pass = cloudPass;
+            if (!CloudCrypto.ValidUser(user)) { cloudStatus = "Usernames have 3 to 16 letters, digits or _"; return; }
+            if (pass.Length < 6) { cloudStatus = "Use a password of at least 6 characters"; return; }
+            if (pass != cloudPass2) { cloudStatus = "The two passwords don't match"; return; }
+            cloudStatus = "Checking the name…";
+            CloudFetch(AcctTopic(user), 4f, existing =>
+            {
+                if (existing != null) { cloudStatus = "That username is taken. Try another, or sign in."; return; }
+                cloudStatus = "Creating your account…";
+                CloudWork(() =>
+                {
+                    var acct = CloudCrypto.Create(pass, out var key, out var rec);
+                    return () =>
+                    {
+                        net.Publish(AcctTopic(user), JsonUtility.ToJson(acct), true);
+                        SetAccount(user, key);
+                        cloudRecoveryShown = rec;
+                        cloudUi = "key";
+                        cloudPass = cloudPass2 = ""; cloudStatus = null;
+                        meta.Save();
+                        CloudUpload(true);
+                        sfx.Play("confirm");
+                    };
+                });
+            }, () => cloudStatus = "Can't reach the server. Check your internet.");
         }
 
-        /// <summary>From OnNet: a retained save arrived for the code being looked up.</summary>
-        bool CloudOnNet(string topic, string payload)
+        void CloudSignIn()
         {
-            if (!topic.StartsWith(CoopNet.Root + "save/")) return false;
-            string code = topic.Substring((CoopNet.Root + "save/").Length);
-            if (code != cloudWant) return true;
-            net.Unsubscribe(topic);
-            cloudWant = null;
-            CloudData d = null;
-            try { d = JsonUtility.FromJson<CloudData>(payload ?? ""); } catch { }
-            if (d == null || string.IsNullOrEmpty(d.meta)) { cloudStatus = "No save found for " + ShowCode(code) + "."; return true; }
-            cloudFound = d;
-            cloudInput = code;
-            cloudStatus = null;
-            return true;
+            string user = CloudCrypto.CleanUser(cloudUser), pass = cloudPass;
+            if (!CloudCrypto.ValidUser(user) || pass.Length == 0) { cloudStatus = "Type your username and password"; return; }
+            cloudStatus = "Signing in…";
+            CloudFetch(AcctTopic(user), 6f, rec =>
+            {
+                CloudCrypto.Account acct = null;
+                try { if (rec != null) acct = JsonUtility.FromJson<CloudCrypto.Account>(rec); } catch { }
+                if (acct == null) { cloudStatus = "No account called " + user + "."; return; }
+                CloudWork(() =>
+                {
+                    var key = CloudCrypto.SignIn(acct, pass);
+                    return () => { if (key == null) cloudStatus = "Wrong password."; else CloudAfterKey(user, key); };
+                });
+            }, () => cloudStatus = "Can't reach the server. Check your internet.");
         }
 
-        void CloudApply(CloudData d, string code)
+        void CloudRecover()
+        {
+            string user = CloudCrypto.CleanUser(cloudUser), rk = cloudRec, pass = cloudPass;
+            if (!CloudCrypto.ValidUser(user)) { cloudStatus = "Type your username"; return; }
+            if (CloudCrypto.CleanRecovery(rk).Length != 16) { cloudStatus = "The recovery key has 16 letters and digits"; return; }
+            if (pass.Length < 6) { cloudStatus = "Use a new password of at least 6 characters"; return; }
+            if (pass != cloudPass2) { cloudStatus = "The two passwords don't match"; return; }
+            cloudStatus = "Checking the recovery key…";
+            CloudFetch(AcctTopic(user), 6f, rec =>
+            {
+                CloudCrypto.Account acct = null;
+                try { if (rec != null) acct = JsonUtility.FromJson<CloudCrypto.Account>(rec); } catch { }
+                if (acct == null) { cloudStatus = "No account called " + user + "."; return; }
+                CloudWork(() =>
+                {
+                    var n = CloudCrypto.Recover(acct, rk, pass, out var key);
+                    return () =>
+                    {
+                        if (n == null) { cloudStatus = "That recovery key doesn't match this account."; return; }
+                        net.Publish(AcctTopic(user), JsonUtility.ToJson(n), true);
+                        Toast("New password set");
+                        CloudAfterKey(user, key);
+                    };
+                });
+            }, () => cloudStatus = "Can't reach the server. Check your internet.");
+        }
+
+        /// <summary>Signed in: if the account has a save, ask whether it replaces this phone's progress.</summary>
+        void CloudAfterKey(string user, byte[] key)
+        {
+            cloudStatus = "Looking for your save…";
+            CloudFetch(SaveTopic(user), 6f, payload =>
+            {
+                CloudData d = null;
+                try
+                {
+                    var blob = payload != null ? JsonUtility.FromJson<CloudBlob>(payload) : null;
+                    var text = blob != null ? CloudCrypto.OpenText(key, blob.s) : null;
+                    if (text != null) d = JsonUtility.FromJson<CloudData>(text);
+                }
+                catch { }
+                cloudPass = cloudPass2 = cloudRec = ""; cloudStatus = null;
+                if (d == null || string.IsNullOrEmpty(d.meta))
+                {
+                    SetAccount(user, key);
+                    cloudUi = "";
+                    meta.Save();
+                    CloudUpload(true);
+                    Toast("Signed in as " + user);
+                    return;
+                }
+                cloudPendUser = user; cloudPendKey = key;
+                cloudFound = d;
+            }, () => cloudStatus = "Can't reach the server. Check your internet.");
+        }
+
+        void CloudApply(CloudData d)
         {
             PlayerPrefs.SetString("dd_meta_v1", d.meta);
             if (string.IsNullOrEmpty(d.run)) PlayerPrefs.DeleteKey("dd_run_v1"); else PlayerPrefs.SetString("dd_run_v1", d.run);
@@ -157,14 +274,12 @@ namespace DungeonDraft
             if (!string.IsNullOrEmpty(d.name)) PlayerPrefs.SetString("dd_name", d.name);
             if (!string.IsNullOrEmpty(d.coopHero)) PlayerPrefs.SetString("dd_coop_hero", d.coopHero);
             if (!string.IsNullOrEmpty(d.voice)) PlayerPrefs.SetString("dd_voice", d.voice);
-            // this phone now shares the restored code, so both keep the same cloud save
-            PlayerPrefs.SetString("dd_cloud_code", code);
             PlayerPrefs.Save();
             if (d.music >= 0f && d.sfx >= 0f) sfx.SetVolumes(d.music, d.sfx);
             meta = Meta.Load();
             run = null;
             cloudLastBody = null;
-            cloudFound = null; cloudOpen = false; settings = false;
+            cloudFound = null; cloudOpen = false; settings = false; cloudUi = "";
             if (meta.gfx != 0 && Fx.High != (meta.gfx == 2)) SetGraphics(meta.gfx == 2);
             ShowTitle();
             Toast("Progress restored: " + meta.souls + " souls, " + meta.runs + " runs");
@@ -181,61 +296,125 @@ namespace DungeonDraft
             return "Saved " + DateTimeOffset.FromUnixTimeSeconds(t).ToLocalTime().ToString("d MMM");
         }
 
+        // ---------------------------------------------------------------- the window
+        string CloudField(Rect r, string label, string value, bool password, int max)
+        {
+            Txt(new Rect(r.x, r.y, r.width, 4f * U), label, 2.5f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            Rect fr = new Rect(r.x, r.y + 4.5f * U, r.width, r.height - 4.5f * U);
+            RR(fr, new Color(0, 0, 0, 0.35f), 1.4f);
+            RRLine(fr, new Color(1, 1, 1, 0.3f), 1f, 1.4f);
+            var ts = St(fBold, 3.4f, TextAnchor.MiddleLeft, false);
+            ts.normal.textColor = Ink;
+            Rect tr = new Rect(fr.x + 2.5f * U, fr.y, fr.width - 4f * U, fr.height);
+            return password ? GUI.PasswordField(tr, value, '•', max, ts) : GUI.TextField(tr, value, max, ts);
+        }
+
         void DrawCloud()
         {
-            Rect m = Modal(cloudFound != null ? 96f : 92f);
+            float h = cloudFound != null ? 78f : cloudUi == "create" || cloudUi == "recover" ? 104f : cloudUi == "signin" ? 88f : cloudUi == "key" ? 84f : SignedIn ? 72f : 66f;
+            Rect m = Modal(h);
             float y = m.y + 3f * U;
             float x = m.x + 5f * U, w = m.width - 10f * U;
-            Txt(new Rect(m.x, y, m.width, 7f * U), "CLOUD SAVE", 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
-            y += 9f * U;
-            Txt(new Rect(x, y, w, 4.5f * U), "YOUR CLOUD CODE", 2.6f, Dim, TextAnchor.MiddleLeft, fTitle, false);
-            y += 5f * U;
-            Rect cr = new Rect(x, y, w, 10f * U);
-            RR(cr, new Color(0, 0, 0, 0.35f), 1.6f);
-            RRLine(cr, Pal.H("B8741E"), Mathf.Max(1f, U * 0.3f), 1.6f);
-            Txt(new Rect(cr.x + 3f * U, cr.y, cr.width - 24f * U, cr.height), ShowCode(CloudCode), 5f, GoldC, TextAnchor.MiddleLeft, fTitle, false);
-            if (Button(new Rect(cr.xMax - 19f * U, cr.y + 1.5f * U, 17.5f * U, 7f * U), "Copy", Btn.Normal, true, 2.8f)) { GUIUtility.systemCopyBuffer = ShowCode(CloudCode); Toast("Code copied"); }
-            y += 11.5f * U;
-            long at = long.TryParse(PlayerPrefs.GetString("dd_cloud_at", "0"), out var tt) ? tt : 0;
-            string state = cloudSaving ? "Saving…" : Ago(at);
-            Txt(new Rect(x, y, w * 0.55f, 7f * U), state, 2.8f, Ink, TextAnchor.MiddleLeft, fBody, false);
-            if (Button(new Rect(x + w * 0.55f, y, w * 0.45f, 7f * U), "Save now", Btn.Normal, !cloudSaving, 2.8f)) { meta.Save(); if (run != null && scr != Scr.Walk) run.Save(); CloudUpload(true); sfx.Play("click"); }
-            y += 8.5f * U;
-            Txt(new Rect(x, y, w, 8f * U), "Saves by itself after every change. Keep the code to yourself: anyone who has it can load your progress.", 2.4f, Dim, TextAnchor.UpperLeft, fBody, false);
-            y += 9.5f * U;
-            Fill(new Rect(x, y, w, Mathf.Max(1f, U * 0.15f)), new Color(1, 1, 1, 0.12f));
-            y += 2.5f * U;
+            string title = cloudFound != null ? "YOUR CLOUD SAVE" : cloudUi == "create" ? "CREATE ACCOUNT" : cloudUi == "signin" ? "SIGN IN" : cloudUi == "recover" ? "NEW PASSWORD" : cloudUi == "key" ? "YOUR RECOVERY KEY" : "CLOUD SAVE";
+            Txt(new Rect(m.x, y, m.width, 7f * U), title, 4.6f, GoldC, TextAnchor.MiddleCenter, fTitle);
+            y += 10f * U;
+            bool busy = cloudBusy;
 
-            if (cloudFound == null)
+            if (cloudFound != null)
             {
-                Txt(new Rect(x, y, w, 4.5f * U), "RESTORE FROM ANOTHER PHONE", 2.6f, Dim, TextAnchor.MiddleLeft, fTitle, false);
-                y += 5.5f * U;
-                var ts = St(fTitle, 4f, TextAnchor.MiddleLeft, false);
-                ts.normal.textColor = Ink;
-                Rect fr = new Rect(x, y, w - 25f * U, 8.5f * U);
-                RR(fr, new Color(0, 0, 0, 0.35f), 1.4f);
-                RRLine(fr, new Color(1, 1, 1, 0.3f), 1f, 1.4f);
-                if (cloudInput.Length == 0) Txt(new Rect(fr.x + 2.5f * U, fr.y, fr.width, fr.height), "Type a code", 3f, new Color(1, 1, 1, 0.3f), TextAnchor.MiddleLeft, fBody, false);
-                string typed = GUI.TextField(new Rect(fr.x + 2.5f * U, fr.y, fr.width - 3f * U, fr.height), cloudInput, 14, ts);
-                if (typed != cloudInput) { cloudInput = CleanCode(typed); cloudStatus = null; }
-                if (Button(new Rect(fr.xMax + 2f * U, y, 23f * U, 8.5f * U), "Restore", Btn.Primary, cloudInput.Length == 10 && cloudWant == null, 2.9f)) { CloudLookup(cloudInput); sfx.Play("click"); }
+                var d = cloudFound;
+                Txt(new Rect(x, y, w, 10f * U), "Your account has a save. Replace this phone's progress with it?", 3f, Ink, TextAnchor.MiddleCenter, fBold);
+                y += 11f * U;
+                Rect pr = new Rect(x, y, w, 14f * U);
+                RR(pr, new Color(0.3f, 0.12f, 0.05f, 0.55f), 1.6f);
+                RRLine(pr, Pal.H("FF9A3C"), Mathf.Max(1f, U * 0.3f), 1.6f);
+                Txt(new Rect(pr.x, pr.y + 1.5f * U, pr.width, 6f * U), d.souls + " souls  ·  " + d.runs + " runs  ·  best floor " + d.best, 3.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+                Txt(new Rect(pr.x, pr.y + 7.5f * U, pr.width, 5f * U), (string.IsNullOrEmpty(d.name) ? "" : d.name + "  ·  ") + Ago(d.t).ToLowerInvariant(), 2.6f, Dim, TextAnchor.MiddleCenter, fBody);
+                y += 16f * U;
+                Txt(new Rect(x, y, w, 5f * U), "This phone: " + meta.souls + " souls  ·  " + meta.runs + " runs  ·  best floor " + Mathf.Max(meta.maxFloor, meta.bestFloor), 2.7f, Ink, TextAnchor.MiddleCenter, fBody);
+                y += 7f * U;
+                float bw = (w - 3f * U) / 2f;
+                if (Button(new Rect(x, y, bw, 8.5f * U), "Replace", Btn.Danger, true, 3f)) { SetAccount(cloudPendUser, cloudPendKey); CloudApply(d); return; }
+                if (Button(new Rect(x + bw + 3f * U, y, bw, 8.5f * U), "Keep this phone's", Btn.Normal, true, 2.8f))
+                {
+                    SetAccount(cloudPendUser, cloudPendKey);
+                    cloudFound = null; cloudUi = "";
+                    meta.Save(); CloudUpload(true);
+                    Toast("Signed in as " + cloudPendUser + ". This phone's progress is now your cloud save.");
+                }
+                return;
+            }
+
+            if (cloudUi == "key")
+            {
+                Txt(new Rect(x, y, w, 10f * U), "Write this down. It's the only way to set a new password if you forget yours, and it's shown only now.", 2.8f, Ink, TextAnchor.UpperCenter, fBody);
+                y += 12f * U;
+                Rect kr = new Rect(x, y, w, 11f * U);
+                RR(kr, new Color(0, 0, 0, 0.35f), 1.6f);
+                RRLine(kr, Pal.H("B8741E"), Mathf.Max(1f, U * 0.3f), 1.6f);
+                FitTxt(kr, cloudRecoveryShown ?? "", 4.4f, GoldC, fTitle);
+                y += 13f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Copy", Btn.Normal)) { GUIUtility.systemCopyBuffer = cloudRecoveryShown; Toast("Recovery key copied"); }
                 y += 10f * U;
-                if (cloudStatus != null) Txt(new Rect(x, y, w, 7f * U), cloudStatus, 2.6f, cloudWant != null ? Ink : Pal.H("FFB0A6"), TextAnchor.UpperLeft, fBody, false);
+                if (Button(new Rect(x, y, w, 8.5f * U), "I've saved it", Btn.Primary)) { cloudRecoveryShown = null; cloudUi = ""; }
+                return;
+            }
+
+            if (cloudUi == "create" || cloudUi == "signin" || cloudUi == "recover")
+            {
+                string u2 = CloudField(new Rect(x, y, w, 12f * U), "USERNAME", cloudUser, false, 16);
+                if (u2 != cloudUser) { cloudUser = u2; cloudStatus = null; }
+                y += 13.5f * U;
+                if (cloudUi == "recover")
+                {
+                    string r2 = CloudField(new Rect(x, y, w, 12f * U), "RECOVERY KEY", cloudRec, false, 19);
+                    if (r2 != cloudRec) { cloudRec = r2.ToUpperInvariant(); cloudStatus = null; }
+                    y += 13.5f * U;
+                }
+                string p1 = CloudField(new Rect(x, y, w, 12f * U), cloudUi == "recover" ? "NEW PASSWORD" : "PASSWORD", cloudPass, true, 40);
+                if (p1 != cloudPass) { cloudPass = p1; cloudStatus = null; }
+                y += 13.5f * U;
+                if (cloudUi != "signin")
+                {
+                    string p2 = CloudField(new Rect(x, y, w, 12f * U), "PASSWORD AGAIN", cloudPass2, true, 40);
+                    if (p2 != cloudPass2) { cloudPass2 = p2; cloudStatus = null; }
+                    y += 13.5f * U;
+                }
+                string act = cloudUi == "create" ? "Create account" : cloudUi == "signin" ? "Sign in" : "Set new password";
+                if (Button(new Rect(x, y, w, 8.5f * U), busy ? "Please wait…" : act, Btn.Primary, !busy))
+                {
+                    if (cloudUi == "create") CloudCreate(); else if (cloudUi == "signin") CloudSignIn(); else CloudRecover();
+                    sfx.Play("click");
+                }
+                y += 10f * U;
+                if (cloudStatus != null) { Txt(new Rect(x, y, w, 6f * U), cloudStatus, 2.6f, busy ? Ink : Pal.H("FFB0A6"), TextAnchor.UpperCenter, fBody); }
+                if (cloudUi == "signin" && Button(new Rect(x, m.yMax - 21f * U, w, 7f * U), "Forgot password?", Btn.Ghost, !busy, 2.7f)) { cloudUi = "recover"; cloudPass = cloudPass2 = ""; cloudStatus = null; }
+                if (Button(new Rect(x, m.yMax - 11f * U, w, 8.5f * U), "Back", Btn.Ghost, !busy)) { cloudUi = ""; cloudPass = cloudPass2 = cloudRec = ""; cloudStatus = null; }
+                return;
+            }
+
+            if (SignedIn)
+            {
+                Txt(new Rect(x, y, w, 6f * U), "Signed in as " + AcctUser, 3.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
+                y += 7f * U;
+                long at = long.TryParse(PlayerPrefs.GetString("dd_cloud_at", "0"), out var tt) ? tt : 0;
+                Txt(new Rect(x, y, w, 5f * U), cloudSaving ? "Saving…" : Ago(at), 2.8f, Ink, TextAnchor.MiddleCenter, fBody);
+                y += 6f * U;
+                Txt(new Rect(x, y, w, 8f * U), "Your progress saves by itself after every change.", 2.5f, Dim, TextAnchor.UpperCenter, fBody);
+                y += 7f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Save now", Btn.Normal, !cloudSaving)) { meta.Save(); if (run != null && scr != Scr.Walk) run.Save(); CloudUpload(true); sfx.Play("click"); }
+                y += 10f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Sign out", Btn.Normal)) { SetAccount(null, null); Toast("Signed out. Your progress stays on this phone."); }
             }
             else
             {
-                var d = cloudFound;
-                Rect pr = new Rect(x, y, w, 23f * U);
-                RR(pr, new Color(0.3f, 0.12f, 0.05f, 0.55f), 1.6f);
-                RRLine(pr, Pal.H("FF9A3C"), Mathf.Max(1f, U * 0.3f), 1.6f);
-                Txt(new Rect(pr.x + 3f * U, pr.y + 1.5f * U, pr.width - 6f * U, 5f * U), "Replace this phone's progress with:", 3f, Ink, TextAnchor.MiddleCenter, fBold);
-                Txt(new Rect(pr.x + 3f * U, pr.y + 6.5f * U, pr.width - 6f * U, 6f * U), d.souls + " souls  ·  " + d.runs + " runs  ·  best floor " + d.best, 3.4f, GoldC, TextAnchor.MiddleCenter, fTitle);
-                Txt(new Rect(pr.x + 3f * U, pr.y + 12.5f * U, pr.width - 6f * U, 4.5f * U), (string.IsNullOrEmpty(d.name) ? "" : d.name + "  ·  ") + (d.t > 0 ? Ago(d.t).ToLowerInvariant() : ""), 2.6f, Dim, TextAnchor.MiddleCenter, fBody);
-                float bw = (pr.width - 9f * U) / 2f;
-                if (Button(new Rect(pr.x + 3f * U, pr.yMax - 7.5f * U, bw, 6.5f * U), "Replace", Btn.Danger, true, 3f)) { CloudApply(d, cloudInput); return; }
-                if (Button(new Rect(pr.x + 6f * U + bw, pr.yMax - 7.5f * U, bw, 6.5f * U), "Cancel", Btn.Normal, true, 3f)) cloudFound = null;
+                Txt(new Rect(x, y, w, 14f * U), "Create an account to keep your progress safe online and play it on another phone. You can play without one.", 2.8f, Ink, TextAnchor.UpperCenter, fBody);
+                y += 15f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Create account", Btn.Primary)) { cloudUi = "create"; cloudStatus = null; cloudUser = ""; }
+                y += 10f * U;
+                if (Button(new Rect(x, y, w, 8.5f * U), "Sign in", Btn.Normal)) { cloudUi = "signin"; cloudStatus = null; }
             }
-            if (Button(new Rect(x, m.yMax - 11f * U, w, 8.5f * U), "Close", Btn.Ghost)) { cloudOpen = false; cloudFound = null; }
+            if (Button(new Rect(x, m.yMax - 11f * U, w, 8.5f * U), "Close", Btn.Ghost)) { cloudOpen = false; cloudFound = null; cloudUi = ""; }
         }
     }
 }

@@ -12,6 +12,7 @@
     <Compile Include="../../Assets/DungeonDraft/Scripts/Daily.cs" />
     <Compile Include="../../Assets/DungeonDraft/Scripts/CoopCore.cs" />
     <Compile Include="../../Assets/DungeonDraft/Scripts/MiniMqtt.cs" />
+    <Compile Include="../../Assets/DungeonDraft/Scripts/CloudCrypto.cs" />
     <Compile Include="Shim.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>

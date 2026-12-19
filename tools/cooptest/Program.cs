@@ -100,29 +100,65 @@ static class Program
     static void Err(string s) { errors++; Console.WriteLine("ERROR " + s); }
 
     /// <summary>Plays Dailies with a simple bot, records them like the game does, and checks the replay: honest scores pass, edited ones fail.</summary>
-    /// <summary>Cloud save round trip on the real broker: one phone posts a retained save, a "new phone" finds it by code.</summary>
+    /// <summary>
+    /// Cloud save with an account, on the real broker, done the way the game does it: phone A creates an account
+    /// (the name must be free) and posts a sealed save; phone B signs in, opens the save; a wrong password fails;
+    /// the recovery key sets a new password. Test data is removed at the end.
+    /// </summary>
+    static string Fetch(MiniMqtt m, string topic, int secs)
+    {
+        m.Subscribe(topic);
+        var until = DateTime.UtcNow.AddSeconds(secs);
+        string got = null;
+        while (DateTime.UtcNow < until && got == null) { if (m.Poll(out var t, out var p) && t == topic) got = p; else Thread.Sleep(30); }
+        m.Unsubscribe(topic);
+        return string.IsNullOrEmpty(got) ? null : got;
+    }
+
     static void CloudTest()
     {
-        string code = "TEST" + new System.Random().Next(100000, 999999);
-        string topic = CoopNet.Root + "save/" + code;
-        string body = "{\"v\":1,\"meta\":\"{\\\"souls\\\":240}\",\"souls\":240,\"runs\":17}";
+        string user = "test_" + new System.Random().Next(100000, 999999);
+        string acctTopic = CoopNet.Root + "acct/" + CloudCrypto.UserId(user);
+        string saveTopic = CoopNet.Root + "save/" + CloudCrypto.UserId(user);
+        void Fail(string why) { Console.WriteLine("CLOUD TEST FAILED: " + why); Environment.Exit(1); }
         var a = new MiniMqtt { Host = Host, Port = Port };
-        if (!a.Connect()) { Console.WriteLine("CLOUD TEST FAILED: connect " + a.error); Environment.Exit(1); }
-        a.Publish(topic, body, true);
+        if (!a.Connect()) Fail("connect " + a.error);
+        if (Fetch(a, acctTopic, 3) != null) Fail("fresh name already taken");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var acct = CloudCrypto.Create("secret1", out var key, out var rk);
+        Console.WriteLine("account made in " + sw.ElapsedMilliseconds + " ms, recovery key " + rk.Substring(0, 4) + "-…");
+        a.Publish(acctTopic, JsonUtility.ToJson(acct), true);
+        string save = "{\"meta\":\"{}\",\"souls\":240,\"runs\":17}";
+        a.Publish(saveTopic, "{\"v\":1,\"t\":1,\"s\":\"" + CloudCrypto.SealText(key, save) + "\"}", true);
         Thread.Sleep(800);
         a.Close();
+
         var b = new MiniMqtt { Host = Host, Port = Port };
-        if (!b.Connect()) { Console.WriteLine("CLOUD TEST FAILED: connect 2"); Environment.Exit(1); }
-        b.Subscribe(topic);
-        string got = null;
-        var until = DateTime.UtcNow.AddSeconds(8);
-        while (DateTime.UtcNow < until && got == null) { if (b.Poll(out var t, out var p) && t == topic) got = p; else Thread.Sleep(50); }
-        // clean up the test save (empty retained message removes it)
-        b.Publish(topic, "", true);
-        Thread.Sleep(300);
+        if (!b.Connect()) Fail("connect 2");
+        if (Fetch(b, acctTopic, 6) == null) Fail("the name should now be taken");
+        var got = JsonUtility.FromJson<CloudCrypto.Account>(Fetch(b, acctTopic, 6));
+        if (CloudCrypto.SignIn(got, "wrong!") != null) Fail("wrong password accepted");
+        var k2 = CloudCrypto.SignIn(got, "secret1");
+        if (k2 == null) Fail("right password refused");
+        string blob = Fetch(b, saveTopic, 6);
+        if (blob == null) Fail("no save found");
+        int i = blob.IndexOf("\"s\":\"") + 5;
+        string sealedText = blob.Substring(i, blob.LastIndexOf('"') - i);
+        if (CloudCrypto.OpenText(k2, sealedText) != save) Fail("save didn't open");
+        if (blob.Contains("souls")) Fail("save readable without the key");
+        var n = CloudCrypto.Recover(got, rk, "newpass1", out var k3);
+        if (n == null || k3 == null) Fail("recovery key refused");
+        b.Publish(acctTopic, JsonUtility.ToJson(n), true);
+        Thread.Sleep(500);
+        var got2 = JsonUtility.FromJson<CloudCrypto.Account>(Fetch(b, acctTopic, 6));
+        if (CloudCrypto.SignIn(got2, "secret1") != null) Fail("old password still works after recovery");
+        var k4 = CloudCrypto.SignIn(got2, "newpass1");
+        if (k4 == null || CloudCrypto.OpenText(k4, sealedText) != save) Fail("new password doesn't open the save");
+        // clean up the test account
+        b.Publish(acctTopic, "", true); b.Publish(saveTopic, "", true);
+        Thread.Sleep(400);
         b.Close();
-        if (got != body) { Console.WriteLine("CLOUD TEST FAILED: got " + (got ?? "nothing")); Environment.Exit(1); }
-        Console.WriteLine("CLOUD TEST OK (" + body.Length + " bytes, code " + code + ")");
+        Console.WriteLine("CLOUD TEST OK (account " + user + ": create, name taken, sign in, wrong password, sealed save, recovery)");
     }
 
     static void DailyCheck()
