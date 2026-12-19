@@ -1,6 +1,7 @@
 [
   {
     "version": "0.7.0",
+    "date": "2026-12-19",
     "changes": [
       "New sound: real recorded effects (CC0 packs by Kenney) for swords, hits, blocks, footsteps, coins, chests, doors, traps and cards, with several versions of each so repeats don't sound the same.",
       "Sounds come from where things happen (left or right) and get a light dungeon echo. New sounds for critical hits, blocks, chests, spikes, bridges, the boss intro, upgrades and salvaging.",
