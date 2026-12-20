@@ -16,3 +16,7 @@
 .DS_Store
 *.keystore
 *.jks
+
+# build output of the co-op test tool
+tools/cooptest/obj/
+tools/cooptest/bin/

@@ -1,7 +1,7 @@
 # Dark ambient music loops for Dungeon Draft, one per act. Seamless 48 s stereo loops.
 # Layers: soft pad (band-limited additive saws through a gentle roll-off), sub bass,
 # sparse bell melody, an act texture, and a long synthetic reverb (wrapped so the loop is seamless).
-import numpy as np, subprocess, sys
+import numpy as np, os, subprocess, sys
 from scipy.signal import fftconvolve
 
 SR = 32000
@@ -141,5 +141,5 @@ for i, act in enumerate(['crypt', 'sewers', 'ice']):
     rms = 20 * np.log10(np.sqrt(np.mean(st ** 2)))
     print(act, 'rms dB', round(rms, 1))
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '2', '-i', '-',
-                    '-c:a', 'libvorbis', '-q:a', '3', f'/home/claude/snd/out/music_{act}.ogg'],
+                    '-c:a', 'libvorbis', '-q:a', '3', os.path.join(os.environ.get('SND_DIR', 'snd'), 'out', f'music_{act}.ogg')],
                    input=st.tobytes(), check=True)

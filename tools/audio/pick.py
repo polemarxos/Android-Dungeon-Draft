@@ -2,7 +2,7 @@
 # fades the tail and normalises the peak. Output: out/<bank>_<n>.ogg
 import glob, os, subprocess, sys
 import numpy as np
-R='/home/claude/snd'
+R=os.environ.get('SND_DIR', 'snd')
 def F(pat): 
     fs=sorted(glob.glob(R+'/**/'+pat, recursive=True)); fs=[f for f in fs if not f.endswith('.import') and '/out/' not in f]
     assert fs, pat; return fs
