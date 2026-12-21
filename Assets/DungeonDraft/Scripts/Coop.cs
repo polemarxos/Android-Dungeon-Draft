@@ -717,7 +717,7 @@ namespace DungeonDraft
         // ---------------------------------------------------------------- daily leaderboard
         void WatchDaily(int day)
         {
-            if (dailyBoardDay == day) return;
+            if (dailyBoardDay == day || UpdateRequired) return;   // an old version waits for the update
             dailyBoardDay = day;
             dailyBoard.Clear();
             EnsureNet(() => net.Subscribe(CoopNet.Root + "daily/" + day + "/+"));
@@ -740,6 +740,7 @@ namespace DungeonDraft
 
         void PostDaily(RunState r, bool won)
         {
+            if (UpdateRequired) return;
             var s = new DailyScore { pid = MyPid, name = MyName, hero = r.hero, day = r.daily, floor = r.ShownFloor, souls = r.souls, won = won, t = CoopNet.Now, ver = Application.version };
             s.proof = PlayerPrefs.GetString("dd_daily_proof_" + r.daily, "");
             dailyBoard[s.pid] = s;

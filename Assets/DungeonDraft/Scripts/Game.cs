@@ -401,6 +401,7 @@ namespace DungeonDraft
             }
             CoopUpdate();
             CloudUpdate();
+            UpdateTick();
             VoiceUpdate();
             if (scr != Scr.Walk || skipping) dio.ToBoard();
             Actor.Speed = (scr == Scr.Walk ? walkSpeed * (skipping ? 6f : 1f) : 1f) * dio.slowmo;
@@ -442,7 +443,7 @@ namespace DungeonDraft
             }
         }
 
-        bool OverlayOpen => help || deckView || confirmQuit || settings || gearPopPack >= 0 || gearPopSlot >= 0;
+        bool OverlayOpen => help || deckView || confirmQuit || settings || gearPopPack >= 0 || gearPopSlot >= 0 || (updateOpen && scr == Scr.Title);
 
         void BuildInput()
         {

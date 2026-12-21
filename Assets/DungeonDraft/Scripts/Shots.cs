@@ -139,6 +139,14 @@ namespace DungeonDraft
             help = true; helpPage = 0;
             yield return Shot("help");
             help = false;
+            // a newer version is out: the update window, and the title with online play locked
+            update = new Feed { versionCode = 999, versionName = "0.9.1", apk = "https://example.invalid/DungeonDraft.apk" };
+            updateNotes = new[] { "New: example of a change in the next version.", "Fixed: example of a fix." };
+            updateOpen = true;
+            yield return Shot("update", 0.4f);
+            updateOpen = false;
+            yield return Shot("title_update_locked", 0.4f);
+            update = null; updateNotes = null;
             // the menu on the title screen, and the cloud save (account) screens
             settings = true;
             yield return Shot("menu_title", 0.4f);

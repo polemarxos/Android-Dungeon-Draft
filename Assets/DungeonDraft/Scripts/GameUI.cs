@@ -415,6 +415,7 @@ namespace DungeonDraft
             if (deckView) DrawDeck();
             if (gearPopPack >= 0 || gearPopSlot >= 0) DrawGearPop();
             if (confirmQuit) DrawMenu();
+            if (updateOpen && scr == Scr.Title && !settings && !help) DrawUpdate();
             if (settings) { if (cloudOpen) DrawCloud(); else DrawSettings(); }
             if (help) DrawHelp();
             DrawRoomGhost();
@@ -1429,7 +1430,7 @@ namespace DungeonDraft
             by += 11f * U;
             if (Button(new Rect(bx, by, bw, 9f * U), "Combo book   ·   " + meta.discovered.Count + " / " + System.Enum.GetValues(typeof(ComboKind)).Length, Btn.Normal, true, 3.6f)) { scr = Scr.Book; listScroll = 0f; }
             by += 11f * U;
-            if (Button(new Rect(bx, by, bw, 9f * U), "Play together", Btn.Normal, true, 3.6f)) OpenLobby();
+            if (Button(new Rect(bx, by, bw, 9f * U), UpdateRequired ? "Play together  ·  update first" : "Play together", Btn.Normal, true, UpdateRequired ? 3.2f : 3.6f)) { if (UpdateRequired) updateOpen = true; else OpenLobby(); }
             by += 11f * U;
             float hw = (bw - 2f * U) / 2f;
             if (Button(new Rect(bx, by, hw, 8f * U), "Settings", Btn.Ghost, true, 3f)) settings = true;
@@ -1578,7 +1579,7 @@ namespace DungeonDraft
             // today's best, from everyone (online)
             WatchDaily(day);
             var top = DailyTop();
-            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), "TODAY'S BEST   ·   every score replayed and checked" + (net == null || !net.Connected ? "   ·   offline" : ""), 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
+            Txt(new Rect(X0 + 4f * U, ly, CW - 8f * U, 5f * U), UpdateRequired ? "TODAY'S BEST   ·   update the game to see and join it" : "TODAY'S BEST   ·   every score replayed and checked" + (net == null || !net.Connected ? "   ·   offline" : ""), 2.8f, Dim, TextAnchor.MiddleLeft, fTitle, false);
             ly += 6f * U;
             if (top.Count == 0) { Txt(new Rect(X0 + 6f * U, ly, CW - 12f * U, 4.5f * U), "No scores yet today. Be the first.", 2.6f, Dim, TextAnchor.MiddleLeft, fBody, false); ly += 5f * U; }
             for (int i = 0; i < top.Count && i < 6; i++)
