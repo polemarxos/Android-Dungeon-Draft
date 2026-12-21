@@ -305,7 +305,7 @@ static class Program
         }
 
         string pending; int placedCount; int boardFloor;
-        string swapOld; Vector2Int swapCell; string takeCard; Vector2Int takeCell; public int takes; public int swaps, badSwapsTried; int badSwapLeft; Vector2Int badCell; string badCard, badOld;
+        string swapOld; Vector2Int swapCell; string takeCard; Vector2Int takeCell; public int takes; float sentAt; public int swaps, badSwapsTried; int badSwapLeft; Vector2Int badCell; string badCard, badOld;
         int handHalf = -1, runHalf = -1, campHalf = -1, duelSwapHalf = -1, duelTakeHalf = -1;
 
         void DuelState(CoopState s, int me)
@@ -406,10 +406,12 @@ static class Program
             if (me < 0) return;
             if (st.Duel) { DuelAct(now, me); return; }
             if (run == null || now - lastAct < 0.15f) return;
-            if (st.phase == 1 && st.floor != boardFloor) { boardFloor = st.floor; placedCount = 0; pending = null; }
-            if (st.phase == 1 && st.turn == me && !st.players[me].done && pending == null && myFloor == st.floor)
+            if (st.phase == 1 && st.floor != boardFloor) { boardFloor = st.floor; placedCount = 0; pending = null; takeCard = null; }
+            // like the game: a move the host never answered (lost when the app went away) is given up after 6 s
+            if ((pending != null || takeCard != null) && now - sentAt > 6f) { pending = null; swapOld = null; takeCard = null; placedCount = st.board.Count(c => c.owner == me); }
+            if (st.phase == 1 && st.turn == me && !st.players[me].done && pending == null && takeCard == null && myFloor == st.floor)
             {
-                lastAct = now;
+                lastAct = now; sentAt = now;
                 var b = st.MakeBoard(null);
                 // a winding path first, then anywhere
                 var spots = new[] { new Vector2Int(1, 1), new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(0, 3), new Vector2Int(1, 3), new Vector2Int(2, 1), new Vector2Int(2, 2), new Vector2Int(2, 3), new Vector2Int(1, 2) };
@@ -418,7 +420,7 @@ static class Program
                 // now and then take one of my own rooms back (only if the rest stays linked)
                 var minePlaced = st.board.Where(c => c.owner == me).ToList();
                 var removable = minePlaced.Where(c => b.CanRemove(new Vector2Int(c.x, c.y))).ToList();
-                if (takeCard == null && removable.Count > 0 && rng.Next(3) == 0)
+                if (takeCard == null && removable.Count > 0 && (takes == 0 || rng.Next(3) == 0))
                 {
                     var tb = removable[rng.Next(removable.Count)];
                     takeCard = tb.card; takeCell = new Vector2Int(tb.x, tb.y);
