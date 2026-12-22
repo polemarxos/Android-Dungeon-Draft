@@ -174,6 +174,19 @@ namespace DungeonDraft
             lastHeard = Time.unscaledTime;
         }
 
+        /// <summary>On quit: stop the microphone and the streamed voice output (its callback runs on the audio thread).</summary>
+        void VoiceShutdown()
+        {
+            StopMic();
+            if (voiceOut != null)
+            {
+                voiceOut.Stop();
+                var c = voiceOut.clip;
+                voiceOut.clip = null;
+                if (c != null) Destroy(c);
+            }
+        }
+
         void EnsureVoiceOut()
         {
             if (voiceOut != null) return;

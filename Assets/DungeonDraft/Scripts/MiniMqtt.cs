@@ -68,6 +68,13 @@ namespace DungeonDraft
             catch (Exception e) { error = e.Message; Close(); return false; }
         }
 
+        /// <summary>Waits a moment for the reader thread to finish after Close (used when the game quits).</summary>
+        public void Join(int ms)
+        {
+            var r = reader;
+            if (r != null && r.IsAlive && r != Thread.CurrentThread) r.Join(ms);
+        }
+
         public void Close()
         {
             connected = false;
@@ -159,7 +166,7 @@ namespace DungeonDraft
                     }
                 }
             }
-            catch (Exception e) { if (connected) error = e.Message; }
+            catch (Exception e) { if (connected) error = e.Message; }   // includes a socket closed by Close(): just stop
             connected = false;
         }
 

@@ -118,13 +118,45 @@ namespace DungeonDraft
 
         void OnApplicationPause(bool paused)
         {
+            if (quitting) return;
             if (paused)
             {
                 meta.Save();
                 if (run != null && scr != Scr.Walk) run.Save();
-                CloudUpload(false);
+                // only over a connection that's already open: a new one could still be starting while Android closes the app
+                if (net != null && net.Connected) CloudUpload(false); else if (SignedIn) cloudDirty = true;
             }
             else CoopResume();
+        }
+
+        bool quitting;
+
+        /// <summary>
+        /// Closing the game: save, then shut down everything that runs beside the main thread (the online
+        /// connection and its reader thread, the microphone, the voice stream, background work), so nothing
+        /// is left running while Android tears the app down.
+        /// </summary>
+        void Shutdown()
+        {
+            if (quitting) return;
+            quitting = true;
+            try { meta?.Save(); if (run != null && scr != Scr.Walk && !coop) run.Save(); } catch { }
+            try { if (net != null && net.Connected && SignedIn) CloudUpload(false); } catch { }
+            try { VoiceShutdown(); } catch { }
+            try { StopAllCoroutines(); } catch { }
+            try { net?.Close(); } catch { }
+            try { net?.Join(300); } catch { }
+            net = null;
+        }
+
+        void OnApplicationQuit() => Shutdown();
+        void OnDestroy() => Shutdown();
+
+        /// <summary>Back on the title screen: close down cleanly, then quit.</summary>
+        void QuitGame()
+        {
+            Shutdown();
+            Application.Quit();
         }
 
         // ---------------------------------------------------------------- screens
@@ -435,7 +467,7 @@ namespace DungeonDraft
             if (confirmQuit) { confirmQuit = false; return; }
             switch (scr)
             {
-                case Scr.Title: Application.Quit(); break;
+                case Scr.Title: QuitGame(); break;
                 case Scr.Heroes: case Scr.Unlocks: case Scr.Book: scr = Scr.Title; break;
                 case Scr.Build: confirmQuit = true; break;
                 case Scr.Camp: case Scr.Reward: confirmQuit = true; break;
