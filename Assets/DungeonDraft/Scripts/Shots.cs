@@ -17,6 +17,7 @@ namespace DungeonDraft
 
         void Start()
         {
+            if (VideoStart()) return;   // "-ddvideo <folder>": the trailer recording (VideoTour.cs)
             var args = System.Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "-ddshots") shotDir = args[i + 1];

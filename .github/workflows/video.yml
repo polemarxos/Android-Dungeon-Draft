@@ -1,0 +1,61 @@
+name: Video recording
+
+# Runs on pushes to the "video" branch (a manual-only workflow can't be started from a branch it isn't on main for): builds the Linux player and runs it with -ddvideo, which plays a staged run and saves
+# every frame (30 per game second) plus the sound and scene logs. The frames become raw.mp4 for the trailer edit.
+# Nothing is released: the Android build and the store screenshots only run for main.
+on:
+  push:
+    branches: [video]
+  workflow_dispatch:
+
+concurrency:
+  group: video
+  cancel-in-progress: false
+
+jobs:
+  tour:
+    name: Video recording
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Linux-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Linux-
+
+      - name: Build Linux player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneLinux64
+          buildName: DungeonDraft
+          buildMethod: DungeonDraft.EditorTools.DraftBuild.BuildLinux
+          versioning: None
+
+      - name: Record
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa ffmpeg > /dev/null
+          sudo chmod -R a+rwx build
+          EXE=$(find build/StandaloneLinux64 -maxdepth 1 -type f -name 'DungeonDraft*' ! -name '*.so' | head -1)
+          mkdir -p video
+          timeout 3600 xvfb-run -a -s "-screen 0 720x1560x24" "$EXE" -screen-width 720 -screen-height 1560 -screen-fullscreen 0 -force-glcore -logFile "$PWD/video/player.log" -ddvideo "$PWD/video" || echo "player exit code $?"
+          ls video | head; echo "frames: $(ls video/frames | wc -l)"
+          ffmpeg -v error -framerate 30 -i video/frames/f%05d.jpg -c:v libx264 -crf 16 -preset veryfast -pix_fmt yuv420p video/raw.mp4
+          rm -rf video/frames
+          ls -la video
+
+      - name: Upload the footage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ github.run_number }}
+          path: video

@@ -199,6 +199,9 @@ namespace DungeonDraft
                 if (k > bestT) { bestT = k; best = v; }
             }
             if (best == null) return;
+            if (Game.VideoSfxLog != null)   // video recording (CI): note the sound so the trailer can play it at this frame
+                Game.VideoSfxLog.WriteLine(Game.VideoFrame + " sfx " + clip.name + " " + vol.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
+                    + " " + pitch.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + " " + pan.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
             best.Stop();
             best.clip = clip;
             best.pitch = pitch;
@@ -228,6 +231,7 @@ namespace DungeonDraft
             var clip = Resources.Load<AudioClip>("Audio/" + name);
             if (clip == null) return;
             musicName = name;
+            if (Game.VideoSfxLog != null) Game.VideoSfxLog.WriteLine(Game.VideoFrame + " music " + name);
             // crossfade: the new loop starts on the quiet source
             var tmp = music; music = musicB; musicB = tmp;
             music.clip = clip;
