@@ -94,6 +94,7 @@ namespace DungeonDraft
         {
             meta = new Meta { seenHelp = true, souls = 120, runs = 4, bestFloor = 7, tutorialDone = true };
             foreach (var u in Db.Unlocks) meta.unlocks.Add(u.id);
+            help = false; helpPage = 0;   // a fresh CI machine has no save, so Start() opened "How to play"
             yield return null;
 
             Mark("title");
@@ -108,6 +109,7 @@ namespace DungeonDraft
             run = RunState.New(Db.Heroes[0], meta, 2024);
             run.floor = 3;
             run.gold = 34;
+            run.baseMaxHp = 60; run.hp = 60; run.baseAtk = 8; run.baseDef = 3; run.level = 4;   // strong enough to clear the floor on camera
             BeginFloor(true);
             run.hand.Clear();
             run.hand.AddRange(new[] { "goblin_den", "goblin_den", "vault", "library", "skeleton_crypt", "spike_hall", "campfire", "gem_vein", "orc_barracks" });
